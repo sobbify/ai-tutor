@@ -42,9 +42,13 @@ CSRF_VALUE = "ai-tutor"
 
 
 def build_pool(settings: Settings) -> KeyPool:
-    pool = KeyPool(parse_keys(settings.openai_api_keys), settings.openai_timeout_seconds)
+    pool = KeyPool(
+        parse_keys(settings.openrouter_api_keys), settings.openrouter_timeout_seconds, settings.openrouter_base_url
+    )
     if settings.evaluator == "luna" and not len(pool):
-        log.warning("no_openai_keys", hint="set OPENAI_API_KEYS in backend/.env (server only) or EVALUATOR=rules")
+        log.warning(
+            "no_openrouter_keys", hint="set OPENROUTER_API_KEYS in backend/.env (server only) or EVALUATOR=rules"
+        )
     if settings.evaluator == "luna" and not settings.sarvam_api_key:
         log.warning("no_sarvam_key", hint="set SARVAM_API_KEY in backend/.env (server only) or EVALUATOR=rules")
     if settings.evaluator == "luna" and settings.voice_enabled and not settings.elevenlabs_api_key:
@@ -55,24 +59,19 @@ def build_pool(settings: Settings) -> KeyPool:
 def build_evaluator(settings: Settings, pool: KeyPool) -> Evaluator:
     if settings.evaluator == "rules":
         return RuleBasedEvaluator()
-    return LunaEvaluator(
-        pool,
-        settings.openai_eval_model,
-        timeout=settings.openai_timeout_seconds,
-        moderation_model=settings.openai_moderation_model,
-    )
+    return LunaEvaluator(pool, settings.openrouter_model, timeout=settings.openrouter_timeout_seconds)
 
 
 def build_test_marker(settings: Settings, pool: KeyPool) -> TestMarker:
     if settings.evaluator == "rules":
         return RuleTestMarker()
-    return LunaTestMarker(pool, settings.openai_eval_model)
+    return LunaTestMarker(pool, settings.openrouter_model)
 
 
 def build_story_coach(settings: Settings, pool: KeyPool) -> StoryCoach:
     if settings.evaluator == "rules":
         return RuleBasedStoryCoach()
-    return LunaStoryCoach(pool, settings.openai_eval_model)
+    return LunaStoryCoach(pool, settings.openrouter_model)
 
 
 def build_audio(settings: Settings) -> tuple[Synthesizer | None, Listener | None]:
@@ -127,8 +126,8 @@ def create_app(
     story_coach: StoryCoach | None = None,
     test_marker: TestMarker | None = None,
 ) -> FastAPI:
-    """``evaluator`` / ``audio`` / ``transcriber`` / ``story_coach`` override the Sarvam and OpenAI services
-    (tests inject fakes)."""
+    """``evaluator`` / ``audio`` / ``transcriber`` / ``story_coach`` override the Sarvam, ElevenLabs and
+    OpenRouter services (tests inject fakes)."""
     settings = settings or get_settings()
     configure_logging(settings.log_level, settings.log_json)
     db = Database(settings.database_url, settings.db_echo)

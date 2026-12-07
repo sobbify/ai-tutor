@@ -18,10 +18,11 @@ the API answers 502 so the teacher simply tries again.
 Guardrails come in three layers, so that no single one has to be perfect:
   1. Before the model: her words are cleaned and capped; plain attempts to change the rules
      (instruction_attack) and plainly rude or abusive words (rude_speech) are caught by patterns that
-     allow for grammar mistakes and Hinglish; the free moderation endpoint checks for abuse in parallel.
-  2. The model: a locked role, her words fenced off as data between random markers, and a strict JSON
-     schema, so there is no free-text channel to answer anything else with. Nothing is stored at OpenAI
-     (store=False) and the teacher is identified only by a salted hash (safety_identifier).
+     allow for grammar mistakes and Hinglish.
+  2. The model (through OpenRouter): a locked role, her words fenced off as data between random markers,
+     and a strict JSON schema, so there is no free-text channel to answer anything else with. Nothing is
+     kept (OpenRouter only routes to providers with data_collection deny) and the teacher is identified
+     only by a salted hash, sent as ``user``.
   3. After the model: every field is checked again (length, characters, no talk about AI or prompts, every
      mistake must really be in her words, spoken lines are English only)
      and swapped for a safe fixed line if it fails.
@@ -57,7 +58,7 @@ from .guard import (
     normalize,
     off_task_request,
 )
-from .keys import KeyPool, model_list
+from .keys import KeyPool, chat_request, model_list, reply_text
 
 # ------------------------------------------------------------------------------ the answer
 
@@ -552,7 +553,7 @@ class LineContext:
     past_mistakes: tuple[str, ...] = ()  # her frequent mistakes from earlier practices
     next_planned_line: str = ""
     last_turn: bool = False
-    teacher_ref: str = ""  # salted hash of the learner, sent as OpenAI's safety_identifier
+    teacher_ref: str = ""  # salted hash of the learner, sent as OpenRouter's ``user``
     extra_allowed: bool = False  # after a slip the parent may ask one extra question (room left)
     adaptive: bool = True  # False for the first chat: no parent follow-up
 
@@ -1149,83 +1150,43 @@ class _BadShape(ValueError):
     pass
 
 
-def _items(response: Any) -> list[tuple[str, str, bool]]:
-    """(phase, text, refused) for every message item of a Responses API result."""
-    out: list[tuple[str, str, bool]] = []
-    for item in getattr(response, "output", None) or []:
-        if getattr(item, "type", "") != "message":
-            continue
-        text, refused = "", False
-        for part in getattr(item, "content", None) or []:
-            kind = getattr(part, "type", "")
-            if kind == "output_text":
-                text += getattr(part, "text", "") or ""
-            elif kind == "refusal":
-                refused = True
-        out.append((getattr(item, "phase", None) or "", text, refused))
-    return out
-
-
 def parse_answer(response: Any) -> Answer:
-    """The schema-valid answer among the output items. GPT-6 Luna sometimes adds a second message item
-    (empty, working notes, or the JSON again with stray text after it), so try the final answer first,
-    then the others, and read only the first JSON value of each."""
-    items = _items(response)
-    order = sorted(range(len(items)), key=lambda i: (items[i][0] == "commentary", items[i][0] != "final_answer", i))
-    for i in order:
-        text = items[i][1].strip()
-        if not text.startswith("{"):
-            continue
+    """The schema-valid answer in a Chat Completions result. Only the first JSON value is read, so stray
+    text after it does no harm; a refusal counts as unsafe."""
+    text, refused = reply_text(response)
+    text = text.strip()
+    if text.startswith("{"):
         try:
             value, _ = _DECODER.raw_decode(text)
             return Answer.model_validate(value)
         except (ValueError, ValidationError):
-            continue
-    if any(refused for _, _, refused in items):
+            pass
+    if refused:
         return Answer(status="unsafe", follow_up="", errors=[], corrected=None, positives=[], signals=Signals())
     raise _BadShape("no schema-valid answer in the response")
 
 
 AUTH_HINTS = ("401", "403", "invalid_api_key", "Incorrect API key", "PERMISSION", "UNAUTHENTICATED")
 
-# Preschool scenes are often about a child who got hurt or a fight in class, so a flag for plain
-# "violence" alone is not a strike. Threats, harassment, hate, sexual content and self-harm are.
-_MODERATION_IGNORED = {"violence"}
-
-
-def _harmful(result: Any) -> bool:
-    if not getattr(result, "flagged", False):
-        return False
-    categories: Any = getattr(result, "categories", None)
-    try:
-        if categories is not None and hasattr(categories, "model_dump"):
-            categories = categories.model_dump(by_alias=True)
-        hits = {name for name, hit in dict(categories or {}).items() if hit}
-    except (TypeError, ValueError):
-        return True
-    return not hits or bool(hits - _MODERATION_IGNORED)
-
 
 class LunaEvaluator:
-    """GPT-6 Luna through the Responses API: strict structured output, reasoning effort none, nothing
-    stored at OpenAI. Rotates through the key pool and the model list."""
+    """GPT-6 Luna through OpenRouter's Chat Completions API: strict structured output, reasoning effort
+    none, nothing kept (provider data_collection deny). Rotates through the key pool and the model list."""
 
     name = "gpt-6-luna"
 
     def __init__(
         self,
         pool: KeyPool,
-        model: str | list[str] = "gpt-6-luna",
+        model: str | list[str] = "openai/gpt-6-luna",
         *,
         timeout: float = 25.0,
-        moderation_model: str | None = "omni-moderation-latest",
         max_output_tokens: int = 1500,
     ) -> None:
         self.pool = pool
-        self.models = model_list(model) or ["gpt-6-luna"]
+        self.models = model_list(model) or ["openai/gpt-6-luna"]
         self.model = self.models[0]
         self.timeout = timeout
-        self.moderation_model = moderation_model or None
         self.max_output_tokens = max_output_tokens
 
     async def evaluate(self, ctx: LineContext, transcript: str, *, audio: bool = False) -> Evaluation:
@@ -1234,14 +1195,12 @@ class LunaEvaluator:
             return early
         candidates = self.pool.candidates()
         if not candidates:
-            raise EvaluationUnavailable("no OpenAI keys configured")
+            raise EvaluationUnavailable("no OpenRouter keys configured")
         for cand in candidates:
             client = self.pool.client(cand)
             for model in self.models:
                 try:
-                    answer, flagged, gate = await asyncio.wait_for(
-                        self._attempt(client, model, ctx, reply), self.timeout
-                    )
+                    answer, gate = await asyncio.wait_for(self._attempt(client, model, ctx, reply), self.timeout)
                 except _BadShape:
                     log.warning("luna_eval_bad_shape", key=cand.label, model=model)
                     continue
@@ -1252,9 +1211,6 @@ class LunaEvaluator:
                         break
                     continue
                 self.pool.mark_good(cand)
-                if flagged:
-                    log.info("luna_eval_moderated")
-                    return as_said(Evaluation.blocked("unsafe", reply), transcript)
                 if gate != "reply":  # layer 2 said it is not a reply to the parent: nothing it wrote is used
                     log.info("luna_eval_gated", label=gate)
                     return as_said(Evaluation.blocked(GATE_STATUS[gate], reply), transcript)
@@ -1263,65 +1219,42 @@ class LunaEvaluator:
                     log.warning("luna_eval_output_blocked")
                     return as_said(Evaluation.blocked("off_topic", reply), transcript)
                 return as_said(result, transcript)
-        raise EvaluationUnavailable("every OpenAI key failed")
+        raise EvaluationUnavailable("every OpenRouter key failed")
 
-    async def _attempt(self, client: Any, model: str, ctx: LineContext, reply: str) -> tuple[Answer, bool, GateLabel]:
+    async def _attempt(self, client: Any, model: str, ctx: LineContext, reply: str) -> tuple[Answer, GateLabel]:
         fence = secrets.token_hex(4).upper()  # a fresh marker every call, so it cannot be guessed
-        request: dict[str, Any] = {
-            "model": model,
-            "instructions": SYSTEM_PROMPT,
-            "input": [{"role": "user", "content": line_prompt(ctx, reply, fence)}],
-            "text": {"format": {"type": "json_schema", "name": "answer", "schema": ANSWER_SCHEMA, "strict": True}},
-            "reasoning": {"effort": "none"},
-            "max_output_tokens": self.max_output_tokens,
-            "store": False,  # nothing is kept on OpenAI's side
-        }
-        if ctx.teacher_ref:
-            request["safety_identifier"] = ctx.teacher_ref
-        moderation = asyncio.create_task(self._flagged(client, reply))
+        request = chat_request(
+            model,
+            SYSTEM_PROMPT,
+            line_prompt(ctx, reply, fence),
+            name="answer",
+            schema=ANSWER_SCHEMA,
+            max_tokens=self.max_output_tokens,
+            user_ref=ctx.teacher_ref,
+        )
         gate = asyncio.create_task(self._gate(client, model, ctx, reply))  # layer 2, at the same time
         try:
-            response = await client.responses.create(**request)
+            response = await client.chat.completions.create(**request)
             answer = parse_answer(response)
-            return answer, await moderation, await gate
+            return answer, await gate
         finally:
-            for task in (moderation, gate):
-                if not task.done():
-                    task.cancel()
+            if not gate.done():
+                gate.cancel()
 
     async def _gate(self, client: Any, model: str, ctx: LineContext, reply: str) -> GateLabel:
         """The gatekeeper (guard.py, layer 2): one label for her reply, nothing else. Its own call, its own
         prompt and a fresh marker; if it fails, the whole check fails and she tries again (fail closed)."""
         fence = secrets.token_hex(4).upper()
-        request: dict[str, Any] = {
-            "model": model,
-            "instructions": GATE_PROMPT,
-            "input": [
-                {
-                    "role": "user",
-                    "content": gate_input(ctx.scene, ctx.character_name, ctx.parent_line, reply, fence),
-                }
-            ],
-            "text": {"format": {"type": "json_schema", "name": "gate", "schema": GATE_SCHEMA, "strict": True}},
-            "reasoning": {"effort": "none"},
-            "max_output_tokens": 50,
-            "store": False,
-        }
-        if ctx.teacher_ref:
-            request["safety_identifier"] = ctx.teacher_ref
-        return gate_label(await client.responses.create(**request))
-
-    async def _flagged(self, client: Any, text: str) -> bool:
-        if not self.moderation_model:
-            return False
-        try:
-            result = await asyncio.wait_for(
-                client.moderations.create(model=self.moderation_model, input=text), timeout=5.0
-            )
-            return any(_harmful(r) for r in result.results)
-        except Exception as exc:  # noqa: BLE001 - the model's own "unsafe" status still applies
-            log.warning("moderation_failed", error=type(exc).__name__)
-            return False
+        request = chat_request(
+            model,
+            GATE_PROMPT,
+            gate_input(ctx.scene, ctx.character_name, ctx.parent_line, reply, fence),
+            name="gate",
+            schema=GATE_SCHEMA,
+            max_tokens=50,
+            user_ref=ctx.teacher_ref,
+        )
+        return gate_label(await client.chat.completions.create(**request))
 
 
 # ------------------------------------------------------------------------------ offline stand-in

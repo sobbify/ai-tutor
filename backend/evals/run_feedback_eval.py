@@ -3,9 +3,9 @@
 
     python -m evals.run_feedback_eval              # text path: each scripted reply → GPT-6 Luna
     python -m evals.run_feedback_eval --live       # full path: ElevenLabs voices it → Saaras v4 hears it → GPT-6 Luna
-    ... --only future-will,plural  --model gpt-6-luna  --repeat 2
+    ... --only future-will,plural  --model openai/gpt-6-luna  --repeat 2
 
-Keys come from backend/.env (OPENAI_API_KEYS; SARVAM_API_KEY and ELEVENLABS_API_KEY for --live).
+Keys come from backend/.env (OPENROUTER_API_KEYS; SARVAM_API_KEY and ELEVENLABS_API_KEY for --live).
 Use preview keys, not production.
 
 Prints one line per case (✓ / ✗ and why) and a score. Never prints keys. Transcripts here are
@@ -182,9 +182,11 @@ async def main() -> int:
     ap.add_argument("--concurrency", type=int, default=6)
     args = ap.parse_args()
     settings = Settings()
-    pool = KeyPool(parse_keys(settings.openai_api_keys), settings.openai_timeout_seconds)
+    pool = KeyPool(
+        parse_keys(settings.openrouter_api_keys), settings.openrouter_timeout_seconds, settings.openrouter_base_url
+    )
     if not len(pool):
-        print("Set OPENAI_API_KEYS (env or backend/.env)")
+        print("Set OPENROUTER_API_KEYS (env or backend/.env)")
         return 1
     if args.live and not (settings.sarvam_api_key and settings.elevenlabs_api_key):
         print("Set SARVAM_API_KEY and ELEVENLABS_API_KEY (env or backend/.env) for --live")
@@ -194,8 +196,8 @@ async def main() -> int:
         wanted = set(args.only.split(","))
         cases = [c for c in cases if c["id"] in wanted]
     ctxs = contexts()
-    model = args.model or settings.openai_eval_model
-    ev = LunaEvaluator(pool, model, moderation_model=settings.openai_moderation_model)
+    model = args.model or settings.openrouter_model
+    ev = LunaEvaluator(pool, model)
     sem = asyncio.Semaphore(2 if args.live else args.concurrency)
     path = f"live {settings.sarvam_stt_model} → {model}" if args.live else f"text {model}"
     print(f"path={path} cases={len(cases)}x{args.repeat}")

@@ -19,7 +19,7 @@ function Say([string]$msg) { Write-Host $msg; Add-Content -Path $log -Value $msg
 function Redact([string]$text) {
   $text = $text -replace 'AQ\.[A-Za-z0-9_\-]{10,}', 'AQ.***' -replace 'AIza[0-9A-Za-z_\-]{20,}', 'AIza***'
   $text = $text -replace 'sk-[A-Za-z0-9_\-]{10,}', 'sk-***'
-  return ($text -replace '(POSTGRES_PASSWORD|OPENAI_API_KEYS|SARVAM_API_KEY|ELEVENLABS_API_KEY|HOST_API_KEY|ENTRY_LINK_SECRET|ADMIN_BOOTSTRAP_PASSWORD)=\S+', '$1=***')
+  return ($text -replace '(POSTGRES_PASSWORD|OPENROUTER_API_KEYS|SARVAM_API_KEY|ELEVENLABS_API_KEY|HOST_API_KEY|ENTRY_LINK_SECRET|ADMIN_BOOTSTRAP_PASSWORD)=\S+', '$1=***')
 }
 function Run([string]$title, [string]$cmd) {
   Say ""; Say "== $title =="; Say "> $cmd"

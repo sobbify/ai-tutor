@@ -5,7 +5,7 @@
   python run.py                 dev: backend (auto-reload) + Vite dev server on :5173, opens the app
   python run.py --prod          build the React app once and serve everything from :8000
   python run.py --create-admin  add a database-console admin (asks for username + password)
-  python run.py --setup-env     (re)write backend/.env (OpenAI + Sarvam keys, or the offline checker)
+  python run.py --setup-env     (re)write backend/.env (OpenRouter + Sarvam keys, or the offline checker)
   python run.py --no-browser    don't open a browser tab
   python run.py --host 0.0.0.0  reach it from other devices on your network
 
@@ -65,7 +65,7 @@ def setup_env(force: bool = False) -> None:
     keys: list[str] = []
     while True:
         k = getpass.getpass(
-            f"Paste OpenAI key #{len(keys) + 1} for GPT-6 Luna (hidden; Enter to finish, "
+            f"Paste OpenRouter key #{len(keys) + 1} for GPT-6 Luna (hidden; Enter to finish, "
             "or Enter now to use the offline checker): "
         ).strip()
         if not k:
@@ -78,8 +78,8 @@ def setup_env(force: bool = False) -> None:
     live = bool(keys and sarvam)
     lines = []
     for line in (BACKEND / ".env.example").read_text(encoding="utf-8").splitlines():
-        if line.startswith("OPENAI_API_KEYS="):
-            line = "OPENAI_API_KEYS=" + ",".join(keys)
+        if line.startswith("OPENROUTER_API_KEYS="):
+            line = "OPENROUTER_API_KEYS=" + ",".join(keys)
         elif line.startswith("SARVAM_API_KEY="):
             line = "SARVAM_API_KEY=" + sarvam
         elif line.startswith("ELEVENLABS_API_KEY="):
@@ -92,7 +92,7 @@ def setup_env(force: bool = False) -> None:
         os.chmod(ENV, 0o600)
     say(
         "run",
-        f"Wrote backend/.env ({len(keys)} OpenAI key(s), Sarvam key {'set' if sarvam else 'not set'}, "
+        f"Wrote backend/.env ({len(keys)} OpenRouter key(s), Sarvam key {'set' if sarvam else 'not set'}, "
         f"ElevenLabs key {'set' if eleven else 'not set'}; "
         f"checker={'GPT-6 Luna' if live else 'rules (offline): both keys are needed for the real stack'}).",
     )

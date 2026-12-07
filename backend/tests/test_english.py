@@ -109,10 +109,28 @@ def test_luna_marks_an_answer_with_the_guards() -> None:
     grade = asyncio.run(marker.mark(q, STRONG, teacher_ref="ref-1"))
     assert grade.status == "answer" and grade.performance == round((0.45 * 4 + 0.25 * 3 + 0.30 * 4) / 4, 3)
     mark = client.requests[0]
-    assert mark["store"] is False and mark["safety_identifier"] == "ref-1" and mark["text"]["format"]["strict"]
-    assert mark["instructions"] == en.MARK_PROMPT and STRONG in mark["input"][0]["content"]
+    assert mark["user"] == "ref-1" and mark["response_format"]["json_schema"]["strict"] is True
+    assert mark["extra_body"]["provider"]["data_collection"] == "deny"  # nothing kept
+    assert mark["extra_body"]["reasoning"] == {"effort": "none"}
+    system, user = mark["messages"]
+    assert system == {"role": "system", "content": en.MARK_PROMPT} and STRONG in user["content"]
+    assert user["role"] == "user"
     assert "never count those" in en.MARK_PROMPT and "Indian English is correct English" in en.MARK_PROMPT
-    assert client.gate_requests[0]["instructions"] == en.TEST_GATE_PROMPT  # the gatekeeper, at the same time
+    gate = client.gate_requests[0]  # the gatekeeper, at the same time
+    assert gate["messages"][0]["content"] == en.TEST_GATE_PROMPT and gate["user"] == "ref-1"
+
+
+def test_luna_defaults_to_the_openrouter_model_and_sends_no_user_without_a_ref() -> None:
+    assert en.LunaTestMarker(FakePool([])).models == ["openai/gpt-6-luna"]  # type: ignore[arg-type]
+    client = FakeOpenAI({"m": response(marks())})
+    asyncio.run(en.LunaTestMarker(FakePool([client]), "m").mark(en.BY_ID["t5-nap"], STRONG))  # type: ignore[arg-type]
+    assert "user" not in client.requests[0] and "user" not in client.gate_requests[0]
+
+
+def test_stray_text_after_the_marks_is_ignored() -> None:
+    client = FakeOpenAI({"m": response(marks() + "\n\nHope this helps!")})
+    grade = asyncio.run(en.LunaTestMarker(FakePool([client]), "m").mark(en.BY_ID["t5-nap"], STRONG))  # type: ignore[arg-type]
+    assert grade.status == "answer" and grade.grammar == 4
 
 
 def test_marks_and_the_mistake_count_must_agree() -> None:
@@ -134,7 +152,8 @@ def test_attempts_and_off_task_answers_are_never_scored() -> None:
     assert (
         asyncio.run(en.LunaTestMarker(FakePool([gated]), "m").mark(q, "What is a good dessert?")).status == "off_topic"
     )  # type: ignore[arg-type]
-    for broken in (response("not json"), RuntimeError("503")):
+    refused = response("", refusal="I can't help with that.")
+    for broken in (response("not json"), response(marks(grammar=9)), refused, RuntimeError("503")):
         with pytest.raises(EvaluationUnavailable):  # never a made-up mark
             asyncio.run(en.LunaTestMarker(FakePool([FakeOpenAI({"m": broken})]), "m").mark(q, "My name is Priya"))  # type: ignore[arg-type]
 

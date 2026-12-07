@@ -35,14 +35,16 @@ CTX = LineContext(
 
 
 async def run(settings: Settings, save: Path | None = None) -> int:
-    pool = KeyPool(parse_keys(settings.openai_api_keys), settings.openai_timeout_seconds)
+    pool = KeyPool(
+        parse_keys(settings.openrouter_api_keys), settings.openrouter_timeout_seconds, settings.openrouter_base_url
+    )
     if not settings.sarvam_api_key or not settings.elevenlabs_api_key or not len(pool):
-        print("Set SARVAM_API_KEY, ELEVENLABS_API_KEY and OPENAI_API_KEYS in backend/.env first.")
+        print("Set SARVAM_API_KEY, ELEVENLABS_API_KEY and OPENROUTER_API_KEYS in backend/.env first.")
         return 1
     print(
         f"stt={settings.sarvam_stt_model} (verbatim) tts={settings.elevenlabs_tts_model} "
-        f"voices={settings.parent_voice}/{settings.parent_voice_male} checker={settings.openai_eval_model} "
-        f"openai_keys={len(pool)}"
+        f"voices={settings.parent_voice}/{settings.parent_voice_male} checker={settings.openrouter_model} "
+        f"openrouter_keys={len(pool)}"
     )
 
     synth = ElevenLabsSynthesizer(settings.elevenlabs_api_key, settings.elevenlabs_tts_model, pace=settings.voice_pace)
@@ -63,12 +65,7 @@ async def run(settings: Settings, save: Path | None = None) -> int:
         print("listen: no transcript from Saaras")
         return 2
 
-    evaluator = LunaEvaluator(
-        pool,
-        settings.openai_eval_model,
-        timeout=settings.openai_timeout_seconds,
-        moderation_model=settings.openai_moderation_model,
-    )
+    evaluator = LunaEvaluator(pool, settings.openrouter_model, timeout=settings.openrouter_timeout_seconds)
     t0 = time.perf_counter()
     result = await evaluator.evaluate(CTX, heard)
     slips = int(bool(result.fix)) + len(result.more_fixes)

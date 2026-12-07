@@ -4,7 +4,7 @@
 #   docker compose up -d --build    # works with no .env at all: the app makes its own link key
 #
 # Keys: the app container reads backend/.env (written by `python run.py --setup-env`), so the
-# OPENAI_API_KEYS and SARVAM_API_KEY you use locally work in Docker too. It also reads .env next to
+# OPENROUTER_API_KEYS and SARVAM_API_KEY you use locally work in Docker too. It also reads .env next to
 # this file (cp docker.env.example .env) for the Docker-only settings: POSTGRES_PASSWORD, HOST_API_KEY…
 # When both files set the same key or checker setting, backend/.env wins (even an empty value there).
 # After changing either file: docker compose up -d --force-recreate app   (a plain restart keeps old values)
@@ -36,7 +36,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    # Keys and checker settings (OPENAI_*, SARVAM_*, EVALUATOR, voices…). Later files win.
+    # Keys and checker settings (OPENROUTER_*, SARVAM_*, EVALUATOR, voices…). Later files win.
     env_file:
       - path: ./.env
         required: false

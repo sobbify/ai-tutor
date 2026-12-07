@@ -23,7 +23,7 @@ services:
         generateValue: true
       - key: HOST_API_KEY # Buddy's World's key for GET /api/host/nudges
         generateValue: true
-      - key: OPENAI_API_KEYS # GPT-6 Luna key(s), comma-separated (secret: set in the dashboard)
+      - key: OPENROUTER_API_KEYS # GPT-6 Luna via OpenRouter key(s), comma-separated (secret: set in the dashboard)
         sync: false
       - key: SARVAM_API_KEY # Saaras v4 (secret: set in the dashboard)
         sync: false

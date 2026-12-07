@@ -205,11 +205,9 @@ def gate_label(response: object) -> GateLabel:
     """The gatekeeper's label. Anything unexpected counts as a block (fail closed)."""
     import json
 
-    text = ""
-    for item in getattr(response, "output", None) or []:
-        for part in getattr(item, "content", None) or []:
-            if getattr(part, "type", "") == "output_text":
-                text = getattr(part, "text", "") or text
+    from .keys import reply_text
+
+    text, _ = reply_text(response)
     try:
         label = json.loads(text).get("label")
     except (ValueError, AttributeError):

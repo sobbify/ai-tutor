@@ -38,20 +38,19 @@ class Settings(BaseSettings):
     database_wait_seconds: float = 60
     auto_migrate: bool = True  # run `alembic upgrade head` at startup (single-instance deployments)
 
-    # GPT-6 Luna checks each reply (OpenAI Responses API). Keys: JSON list, comma or newline separated;
-    # they are tried in turn, so a second key keeps the app working if one is used up. Server-side only:
-    # never put a key in a VITE_ variable or in the frontend.
-    openai_api_keys: str = ""
-    # A comma-separated chain, tried in order when a model is unavailable.
-    openai_eval_model: str = "gpt-6-luna"
-    openai_timeout_seconds: float = 25.0
-    # Free OpenAI moderation, run alongside every check ("" turns it off).
-    openai_moderation_model: str = "omni-moderation-latest"
+    # GPT-6 Luna checks each reply, via OpenRouter (OpenAI-compatible Chat Completions API). Keys: JSON
+    # list, comma or newline separated; they are tried in turn, so a second key keeps the app working if one
+    # is used up. Server-side only: never put a key in a VITE_ variable or in the frontend.
+    openrouter_api_keys: str = ""
+    # A comma-separated chain of OpenRouter model ids, tried in order when a model is unavailable.
+    openrouter_model: str = "openai/gpt-6-luna"
+    openrouter_timeout_seconds: float = 25.0
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
     # "rules" = offline rule-based checker (tests, demos without keys)
     evaluator: Literal["luna", "rules"] = "luna"
 
     # Sarvam: Saaras v4 hears the teacher (speech to text, verbatim, Indian English). Server-side only,
-    # like the OpenAI keys.
+    # like the OpenRouter keys.
     sarvam_api_key: str = ""
     sarvam_stt_model: str = "saaras:v4"
     # Saaras always runs in "verbatim" mode (listen.MODE, not a setting): her exact words, never tidied.

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+**Checker: OpenRouter replaces the OpenAI API.** Same model, GPT-6 Luna, now through OpenRouter's
+OpenAI-compatible Chat Completions API.
+- New settings `OPENROUTER_API_KEYS` (secret, same multi-key format), `OPENROUTER_MODEL` (default
+  `openai/gpt-6-luna`, a comma-separated chain), `OPENROUTER_TIMEOUT_SECONDS` (25) and
+  `OPENROUTER_BASE_URL` (`https://openrouter.ai/api/v1`).
+- Renamed: `OPENAI_API_KEYS` → `OPENROUTER_API_KEYS`, `OPENAI_EVAL_MODEL` → `OPENROUTER_MODEL`,
+  `OPENAI_TIMEOUT_SECONDS` → `OPENROUTER_TIMEOUT_SECONDS`. Update `backend/.env` and the host's secrets.
+- The separate moderation check and `OPENAI_MODERATION_MODEL` are gone (OpenRouter has no moderation
+  endpoint); the patterns, the gatekeeper call and the model's own "unsafe" status remain.
+- Nothing is kept: requests only go to providers with `data_collection: deny`, and carry a salted hash
+  of the learner as `user`.
+
 **Voice: ElevenLabs replaces Sarvam Bulbul v4 Flash.** Saaras v4 still hears the teacher.
 - New `ELEVENLABS_API_KEY` (secret) and `ELEVENLABS_TTS_MODEL` (default `eleven_flash_v2_5`);
   `SARVAM_TTS_MODEL` is gone. `PARENT_VOICE` / `PARENT_VOICE_MALE` are now ElevenLabs voice ids

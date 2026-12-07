@@ -8,14 +8,15 @@ listening uses WebSockets), so static hosts such as Vercel or Netlify can't run 
 
 ## Keys (read this first)
 
-The stack needs three keys: `OPENAI_API_KEYS` (GPT-6 Luna), `SARVAM_API_KEY` (Saaras v4) and
+The stack needs three keys: `OPENROUTER_API_KEYS` (GPT-6 Luna via OpenRouter), `SARVAM_API_KEY` (Saaras v4) and
 `ELEVENLABS_API_KEY` (the parent's voice). All are **server secrets**:
 
 - Set them only in your host's secret settings (Render / Railway variables) or in a git-ignored
   `.env` on the server. Never in `VITE_*` variables, the frontend, a commit, a ticket or a chat.
 - Use **separate keys for preview/staging and for production**, each with a spending limit in the
-  OpenAI and Sarvam dashboards, so either can be revoked on its own.
-- Keys are only ever logged masked (`sk-abc…wxyz`). OpenAI calls use `store: false`.
+  OpenRouter and Sarvam dashboards, so either can be revoked on its own.
+- Keys are only ever logged masked (`sk-or-…wxyz`). OpenRouter calls only use providers that keep
+  nothing (`provider.data_collection: deny`).
 - Without both keys the app still runs, with the offline rule-based checker (`EVALUATOR=rules`) and
   the browser's voice.
 - **Keep `/app/backend/data/voice` on a volume.** ElevenLabs is billed per character; each sentence is
@@ -29,7 +30,7 @@ The stack needs three keys: `OPENAI_API_KEYS` (GPT-6 Luna), `SARVAM_API_KEY` (Sa
    - `elsa`: the Docker web service in Singapore, health-checked on `/api/ready`;
    - `elsa-db`: PostgreSQL.
 3. Render asks for:
-   - `OPENAI_API_KEYS`: GPT-6 Luna key(s), comma-separated;
+   - `OPENROUTER_API_KEYS`: GPT-6 Luna (OpenRouter) key(s), comma-separated;
    - `SARVAM_API_KEY`: Saaras v4; `ELEVENLABS_API_KEY`: ElevenLabs voice;
    - `ADMIN_BOOTSTRAP_USERNAME` and `ADMIN_BOOTSTRAP_PASSWORD`: the first console admin (12+
      characters with upper case, lower case and a digit).
@@ -52,7 +53,7 @@ any time from the console (Settings).
 1. In the Railway project, add **New → Database → PostgreSQL** (next to the VANI service).
 2. On the VANI service, open **Variables** and add:
    - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}` (a reference to the database; Railway fills it in);
-   - `OPENAI_API_KEYS`, `SARVAM_API_KEY` and `ELEVENLABS_API_KEY` (mark them as secret), and `HOST_API_KEY` if Buddy's World fetches reminders;
+   - `OPENROUTER_API_KEYS`, `SARVAM_API_KEY` and `ELEVENLABS_API_KEY` (mark them as secret), and `HOST_API_KEY` if Buddy's World fetches reminders;
    - `ADMIN_BOOTSTRAP_USERNAME` / `ADMIN_BOOTSTRAP_PASSWORD` for the first start (remove them afterwards).
    `ENTRY_LINK_SECRET` is optional: without it VANI makes its own key on first start.
 3. Deploy. `/api/ready` should show `"database_kind": "postgresql"`. If it shows
@@ -71,7 +72,7 @@ On any Linux VM with Docker (a small one, say 2 vCPU and 2 GB RAM, is a reasonab
 
 ```bash
 git clone https://github.com/siddhgomber/ai-tutor-sarvam-final.git && cd ai-tutor-sarvam-final
-python3 run.py --setup-env        # writes backend/.env with OPENAI_API_KEYS, SARVAM_API_KEY and ELEVENLABS_API_KEY
+python3 run.py --setup-env        # writes backend/.env with OPENROUTER_API_KEYS, SARVAM_API_KEY and ELEVENLABS_API_KEY
 cp docker.env.example .env
 # Edit .env: POSTGRES_PASSWORD, HOST_API_KEY (long random values, e.g. `openssl rand -base64 36`), and
 # for the first start ADMIN_BOOTSTRAP_USERNAME / ADMIN_BOOTSTRAP_PASSWORD.
@@ -123,7 +124,7 @@ On Windows, `scripts\docker-check.ps1` builds, starts and smoke-tests the stack 
 | `ENVIRONMENT=production` | Secure cookies, HSTS, no API docs; always checks link signatures. |
 | `DATABASE_URL` | PostgreSQL. `postgres://…` and `?sslmode=require` URLs are accepted. Empty = SQLite fallback (warned). |
 | `ENTRY_LINK_SECRET` | Optional. 32+ random characters shared with Buddy's World. Empty, or under 16 characters (ignored with a warning) = the deployment makes and keeps its own key. |
-| `OPENAI_API_KEYS` | GPT-6 Luna key(s), comma-separated (secret). Without a working key, replies show "try again". |
+| `OPENROUTER_API_KEYS` | GPT-6 Luna (OpenRouter) key(s), comma-separated (secret). Without a working key, replies show "try again". |
 | `SARVAM_API_KEY` | Saaras v4 (hearing) (secret). |
 | `ELEVENLABS_API_KEY` | ElevenLabs voice for the parent's lines (secret). `ELEVENLABS_TTS_MODEL` defaults to `eleven_flash_v2_5`. |
 | `EVALUATOR` | `luna` (the real stack) or `rules` (offline). |

@@ -10,13 +10,13 @@ set up, or on **PostgreSQL** through `DATABASE_URL`. The stack:
                         ├── errors    → screen only                    (every slip)
                         └── hints     → screen only, one per tap        (three hints; the 4th is the answer)
 
-OpenAI keys rotate through a pool; without keys an offline rule-based checker and the browser's voice
+OpenRouter keys (GPT-6 Luna, `openai/gpt-6-luna`) rotate through a pool; without keys an offline rule-based checker and the browser's voice
 take over. Keys are server-side only (`backend/.env`, git-ignored, or the host's secrets).
 
 **Audio is never stored.** The teacher's voice streams to Saaras (and, if the stream gave nothing,
 the same audio from memory goes to Saaras' REST endpoint); it is dropped when the request or socket
-ends. Only transcripts, feedback and the private signals are saved. OpenAI requests use
-`store: false` and a salted hash of the learner as `safety_identifier`.
+ends. Only transcripts, feedback and the private signals are saved. OpenRouter requests only go to
+providers that keep nothing (`provider.data_collection: deny`) and carry a salted hash of the learner as `user`.
 
 ### The lesson engine (services/journey.py)
 
@@ -89,9 +89,10 @@ Or just run `python run.py` from the repo root.
 | `DATABASE_URL` | SQLite `backend/data/tutor.db` | e.g. `postgresql+asyncpg://user:pw@host:5432/tutor` |
 | `AUTO_MIGRATE` | `true` | run migrations at startup (single instance). For multiple instances, run `ai-tutor migrate` in the deploy step and set `false` |
 | `EVALUATOR` | `luna` | or `rules` (offline, for demos/tests) |
-| `OPENAI_API_KEYS` | | **secret.** GPT-6 Luna; comma-separated or JSON list; failed keys are parked, the next one is tried |
-| `OPENAI_EVAL_MODEL` | `gpt-6-luna` | a comma-separated chain tried in order |
-| `OPENAI_TIMEOUT_SECONDS` / `OPENAI_MODERATION_MODEL` | 25 / `omni-moderation-latest` | moderation runs alongside each check (`""` = off) |
+| `OPENROUTER_API_KEYS` | | **secret.** GPT-6 Luna via OpenRouter; comma-separated or JSON list; failed keys are parked, the next one is tried |
+| `OPENROUTER_MODEL` | `openai/gpt-6-luna` | OpenRouter model id; a comma-separated chain tried in order |
+| `OPENROUTER_TIMEOUT_SECONDS` | 25 | per call |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenAI-compatible Chat Completions endpoint |
 | `SARVAM_API_KEY` | | **secret.** Saaras v4 |
 | `SARVAM_STT_MODEL` | `saaras:v4` | always run in `verbatim` mode (not a setting): her exact words, never autocorrected |
 | `ELEVENLABS_API_KEY` | | **secret.** ElevenLabs voice |

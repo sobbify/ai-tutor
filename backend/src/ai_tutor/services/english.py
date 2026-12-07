@@ -50,12 +50,11 @@ from .evaluator import (
     EvaluationUnavailable,
     LineContext,
     RuleBasedEvaluator,
-    _harmful,
     content_words,
     precheck,
 )
 from .guard import GATE_SCHEMA, GateLabel, gate_label
-from .keys import KeyPool, model_list
+from .keys import KeyPool, chat_request, model_list, reply_text
 
 log = structlog.get_logger()
 
@@ -365,13 +364,12 @@ class _BadShape(ValueError):
 
 
 def parse_grade(response: object) -> Grade:
-    text = ""
-    for item in getattr(response, "output", None) or []:
-        for part in getattr(item, "content", None) or []:
-            if getattr(part, "type", "") == "output_text":
-                text = getattr(part, "text", "") or text
+    text, refused = reply_text(response)
+    text = text.strip()
+    if refused or not text.startswith("{"):
+        raise _BadShape("refused" if refused else "not a JSON object")
     try:
-        data = json.loads(text)
+        data, _ = json.JSONDecoder().raw_decode(text)  # stray text after the JSON is ignored
         st = data["status"]
         marks = [int(data[k]) for k in ("grammar", "vocabulary", "task")]
         errors = max(0, int(data["errors"]))
@@ -397,14 +395,15 @@ _GATE_TO_STATUS: dict[GateLabel, GradeStatus] = {
 
 
 class LunaTestMarker:
-    """GPT-6 Luna marks the answer (strict JSON, nothing stored), with the same guards as the coach: the
-    patterns before any call, a separate gatekeeper call and moderation alongside (fail closed)."""
+    """GPT-6 Luna (through OpenRouter) marks the answer (strict JSON, only providers that keep nothing),
+    with the same guards as the coach: the patterns before any call, a separate gatekeeper call alongside
+    (fail closed), and the model's own status."""
 
     name = "gpt-6-luna"
 
-    def __init__(self, pool: KeyPool, model: str | list[str] = "gpt-6-luna", *, timeout: float = 25.0) -> None:
+    def __init__(self, pool: KeyPool, model: str | list[str] = "openai/gpt-6-luna", *, timeout: float = 25.0) -> None:
         self.pool = pool
-        self.models = model_list(model) or ["gpt-6-luna"]
+        self.models = model_list(model) or ["openai/gpt-6-luna"]
         self.timeout = timeout
 
     async def mark(self, question: Question, transcript: str, *, teacher_ref: str = "") -> Grade:
@@ -413,12 +412,12 @@ class LunaTestMarker:
             return Grade("not_heard" if not early.heard else _early_status(early.status))
         candidates = self.pool.candidates()
         if not candidates:
-            raise EvaluationUnavailable("no OpenAI keys configured")
+            raise EvaluationUnavailable("no OpenRouter keys configured")
         for cand in candidates:
             client = self.pool.client(cand)
             for model in self.models:
                 try:
-                    grade, gate, flagged = await asyncio.wait_for(
+                    grade, gate = await asyncio.wait_for(
                         self._attempt(client, model, question, reply, teacher_ref), self.timeout
                     )
                 except _BadShape:
@@ -431,31 +430,19 @@ class LunaTestMarker:
                         break
                     continue
                 self.pool.mark_good(cand)
-                if flagged:
-                    return Grade("unsafe")
                 if gate != "reply":
                     return Grade(_GATE_TO_STATUS[gate])
                 return grade
-        raise EvaluationUnavailable("every OpenAI key failed")
+        raise EvaluationUnavailable("every OpenRouter key failed")
 
     async def _attempt(
         self, client: Any, model: str, question: Question, reply: str, teacher_ref: str
-    ) -> tuple[Grade, GateLabel, bool]:
-        def request(
-            instructions: str, content: str, name: str, schema: dict[str, object], tokens: int
-        ) -> dict[str, Any]:
-            r: dict[str, Any] = {
-                "model": model,
-                "instructions": instructions,
-                "input": [{"role": "user", "content": content}],
-                "text": {"format": {"type": "json_schema", "name": name, "schema": schema, "strict": True}},
-                "reasoning": {"effort": "none"},
-                "max_output_tokens": tokens,
-                "store": False,  # nothing is kept on OpenAI's side
-            }
-            if teacher_ref:
-                r["safety_identifier"] = teacher_ref
-            return r
+    ) -> tuple[Grade, GateLabel]:
+        def request(system: str, content: str, name: str, schema: dict[str, Any], tokens: int) -> dict[str, Any]:
+            # OpenRouter keeps nothing (data_collection deny); she is only ever a salted hash in ``user``.
+            return chat_request(
+                model, system, content, name=name, schema=schema, max_tokens=tokens, user_ref=teacher_ref
+            )
 
         mark = request(
             MARK_PROMPT, fenced(question, reply, secrets.token_hex(4).upper(), asks=True), "mark", MARK_SCHEMA, 200
@@ -463,25 +450,13 @@ class LunaTestMarker:
         gate_req = request(
             TEST_GATE_PROMPT, fenced(question, reply, secrets.token_hex(4).upper(), asks=False), "gate", GATE_SCHEMA, 50
         )
-        gate = asyncio.create_task(client.responses.create(**gate_req))
-        moderation = asyncio.create_task(self._flagged(client, reply))
+        gate = asyncio.create_task(client.chat.completions.create(**gate_req))
         try:
-            grade = parse_grade(await client.responses.create(**mark))
-            return grade, gate_label(await gate), await moderation
+            grade = parse_grade(await client.chat.completions.create(**mark))
+            return grade, gate_label(await gate)
         finally:
-            for task in (gate, moderation):
-                if not task.done():
-                    task.cancel()
-
-    async def _flagged(self, client: Any, text: str) -> bool:
-        try:
-            result = await asyncio.wait_for(
-                client.moderations.create(model="omni-moderation-latest", input=text), timeout=5.0
-            )
-            return any(_harmful(r) for r in result.results)
-        except Exception as exc:  # noqa: BLE001 - the gatekeeper and the marker's status still apply
-            log.warning("moderation_failed", error=type(exc).__name__)
-            return False
+            if not gate.done():
+                gate.cancel()
 
 
 def _early_status(st: str) -> GradeStatus:

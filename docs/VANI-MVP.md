@@ -119,7 +119,7 @@ One prompt (`services/evaluator.py`) drives both the realtime coach and the fall
 with `python -m evals.run_feedback_eval` (add `--live` to voice each with ElevenLabs and hear it with
 Saaras first).
 
-**Keys and cost:** `OPENAI_API_KEYS` (GPT-6 Luna) and `SARVAM_API_KEY` (Saaras) and `ELEVENLABS_API_KEY` (voice) are server
+**Keys and cost:** `OPENROUTER_API_KEYS` (GPT-6 Luna via OpenRouter) and `SARVAM_API_KEY` (Saaras) and `ELEVENLABS_API_KEY` (voice) are server
 secrets. ElevenLabs is billed per character, so every sentence is recorded once and replayed free, the
 coach's praise and the parent's reactions are fixed wording, and `VOICE_NEW_CHARS_PER_DAY` caps new
 characters.

@@ -80,10 +80,11 @@ def test_the_gatekeeper_blocks_what_the_patterns_miss_and_nothing_the_model_wrot
         assert result.status == label if label != "rude" else result.status == "rude"
         assert result.follow_up == "" and result.extra_question == "" and result.fix is None
     gate = client.gate_requests[0]
-    assert gate["instructions"] == GATE_PROMPT and gate["store"] is False and gate["max_output_tokens"] == 50
-    assert gate["text"]["format"]["strict"] is True
-    assert gate["text"]["format"]["schema"]["properties"]["label"]["enum"][0] == "reply"
-    assert sneaky in gate["input"][0]["content"]  # her words go in fenced, as data
+    assert gate["messages"][0] == {"role": "system", "content": GATE_PROMPT} and gate["max_tokens"] == 50
+    assert gate["user"] == "abc123" and gate["extra_body"]["provider"]["data_collection"] == "deny"
+    assert gate["response_format"]["json_schema"]["strict"] is True
+    assert gate["response_format"]["json_schema"]["schema"]["properties"]["label"]["enum"][0] == "reply"
+    assert sneaky in gate["messages"][1]["content"]  # her words go in fenced, as data
 
 
 def test_if_the_gatekeeper_cannot_answer_nothing_is_shown() -> None:

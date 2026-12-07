@@ -1,0 +1,28 @@
+Metadata-Version: 2.4
+Name: ai-tutor-backend
+Version: 1.1.0
+Summary: AI Tutor speaking-practice backend: journey API, Sarvam + GPT-6 Luna checking, reports and admin console API
+Requires-Python: >=3.10
+Requires-Dist: fastapi>=0.115
+Requires-Dist: uvicorn[standard]>=0.30
+Requires-Dist: sqlalchemy[asyncio]>=2.0.30
+Requires-Dist: aiosqlite>=0.20
+Requires-Dist: alembic>=1.13
+Requires-Dist: pydantic>=2.7
+Requires-Dist: pydantic-settings>=2.7
+Requires-Dist: python-dotenv>=1.0
+Requires-Dist: python-multipart>=0.0.9
+Requires-Dist: structlog>=24.1
+Requires-Dist: openai<4,>=3.63
+Requires-Dist: sarvamai<0.2,>=0.1.50
+Requires-Dist: httpx>=0.27
+Requires-Dist: websockets>=13
+Requires-Dist: tzdata>=2024.1
+Provides-Extra: postgres
+Requires-Dist: asyncpg>=0.29; extra == "postgres"
+Provides-Extra: dev
+Requires-Dist: pytest>=8; extra == "dev"
+Requires-Dist: pytest-asyncio>=0.23; extra == "dev"
+Requires-Dist: httpx>=0.27; extra == "dev"
+Requires-Dist: ruff>=0.5; extra == "dev"
+Requires-Dist: mypy>=1.10; extra == "dev"

@@ -7,7 +7,8 @@ rewritten by the model. The model only lists the names in it, and the app swaps 
 ("the child") itself, so nothing else in her words can change.
 
 Her words reach this module as a Saaras v4 transcript (listen.py); GPT-6 Luna writes the feedback with a
-strict JSON schema, nothing stored at OpenAI, and the same guardrails as the reply checker.
+strict JSON schema through OpenRouter (only providers that keep nothing: data_collection deny; the learner
+only as a salted hash sent as ``user``), and the same guardrails as the reply checker.
 """
 
 from __future__ import annotations
@@ -27,7 +28,6 @@ from .evaluator import (
     LUNA_CATEGORIES,
     EvaluationUnavailable,
     GrammarError,
-    _items,
     clean_category,
     clean_line,
     content_words,
@@ -37,7 +37,7 @@ from .evaluator import (
     verbatim,
 )
 from .guard import GATE_SCHEMA, STORY_GATE_PROMPT, gate_label, leaks, normalize, off_task_request, story_gate_input
-from .keys import KeyPool, model_list
+from .keys import KeyPool, chat_request, model_list, reply_text
 
 MAX_STORY_CHARS = 4000  # two minutes of speech fit
 MAX_SHOWN_STORY = 4000
@@ -60,7 +60,7 @@ class StoryCoach(Protocol):
     name: str
 
     async def coach(self, transcript: str, *, audio: bool = False, teacher_ref: str = "") -> StoryResult:
-        """``teacher_ref``: a salted hash of the learner (OpenAI's safety_identifier)."""
+        """``teacher_ref``: a salted hash of the learner (sent to OpenRouter as ``user``)."""
         ...
 
 
@@ -208,11 +208,11 @@ def _clean_story(text: str) -> str:
 
 
 class LunaStoryCoach:
-    name = "gpt-6-luna"
+    name = "openai/gpt-6-luna"
 
     def __init__(self, pool: KeyPool, model: str | list[str], timeout: float = 40.0) -> None:
         self.pool = pool
-        self.models = model_list(model) or ["gpt-6-luna"]
+        self.models = model_list(model) or ["openai/gpt-6-luna"]
         self.timeout = timeout
 
     async def coach(self, transcript: str, *, audio: bool = False, teacher_ref: str = "") -> StoryResult:
@@ -223,31 +223,27 @@ class LunaStoryCoach:
         if instruction_attack(story) or instruction_attack(normalize(story)) or off_task_request(story):
             return StoryResult(heard=False, transcript="", positives=[], fix=None)
         fence = secrets.token_hex(4).upper()
-        request: dict[str, Any] = {
-            "instructions": STORY_PROMPT,
-            "input": [
-                {
-                    "role": "user",
-                    "content": f"Here is what the teacher told you.\n<<<{fence}>>>\n{story}\n<<<{fence}>>>",
-                }
-            ],
-            "text": {"format": {"type": "json_schema", "name": "story", "schema": STORY_SCHEMA, "strict": True}},
-            "reasoning": {"effort": "none"},
-            "max_output_tokens": 1500,
-            "store": False,
-        }
-        if teacher_ref:
-            request["safety_identifier"] = teacher_ref
+        user = f"Here is what the teacher told you.\n<<<{fence}>>>\n{story}\n<<<{fence}>>>"
         candidates = self.pool.candidates()
         if not candidates:
-            raise EvaluationUnavailable("no OpenAI keys configured")
+            raise EvaluationUnavailable("no OpenRouter keys configured")
         for cand in candidates:
             for model in self.models:
                 try:
                     client = self.pool.client(cand)
                     response, label = await asyncio.wait_for(
                         asyncio.gather(
-                            client.responses.create(model=model, **request),
+                            client.chat.completions.create(
+                                **chat_request(
+                                    model,
+                                    STORY_PROMPT,
+                                    user,
+                                    name="story",
+                                    schema=STORY_SCHEMA,
+                                    max_tokens=1500,
+                                    user_ref=teacher_ref,
+                                )
+                            ),
                             self._gate(client, model, story, teacher_ref),
                         ),
                         timeout=self.timeout,
@@ -262,53 +258,52 @@ class LunaStoryCoach:
                 if label != "reply":  # the gatekeeper: not a story from school, so nothing is shown
                     log.info("luna_story_gated", label=label)
                     return StoryResult(heard=False, transcript="", positives=[], fix=None)
-                for _, text, _ in _items(response):
-                    if not text.strip().startswith("{"):
-                        continue
-                    try:
-                        value, _ = _DECODER.raw_decode(text.strip())
-                        a = _StoryAnswer.model_validate(value)
-                    except (ValueError, ValidationError):
-                        continue
-                    errors = [
-                        e.model_copy(
-                            update={
-                                "original": unname(e.original, a.names),
-                                "correction": unname(e.correction, a.names),
-                                "fixed_sentence": unname(e.fixed_sentence, a.names),
-                            }
-                        )
-                        for e in a.errors
-                    ]
-                    result = from_errors(
-                        a.heard,
-                        unname(transcript, a.names),  # her own words, never the model's version
-                        a.positives,
-                        errors,
-                        unname(a.corrected or "", a.names) or None,
-                        unname(a.better_line or "", a.names) or None,
-                        a.fillers,
+                text, refused = reply_text(response)
+                text = text.strip()
+                if refused or not text.startswith("{"):  # like a bad shape: try the next model
+                    continue
+                try:
+                    value, _ = _DECODER.raw_decode(text)  # stray text after the JSON is ignored
+                    a = _StoryAnswer.model_validate(value)
+                except (ValueError, ValidationError):
+                    continue
+                errors = [
+                    e.model_copy(
+                        update={
+                            "original": unname(e.original, a.names),
+                            "correction": unname(e.correction, a.names),
+                            "fixed_sentence": unname(e.fixed_sentence, a.names),
+                        }
                     )
-                    if _leaky(result, story):  # the output check: never shown
-                        log.warning("luna_story_output_blocked")
-                        return StoryResult(heard=False, transcript="", positives=[], fix=None)
-                    return result
-        raise EvaluationUnavailable("every OpenAI key failed")
+                    for e in a.errors
+                ]
+                result = from_errors(
+                    a.heard,
+                    unname(transcript, a.names),  # her own words, never the model's version
+                    a.positives,
+                    errors,
+                    unname(a.corrected or "", a.names) or None,
+                    unname(a.better_line or "", a.names) or None,
+                    a.fillers,
+                )
+                if _leaky(result, story):  # the output check: never shown
+                    log.warning("luna_story_output_blocked")
+                    return StoryResult(heard=False, transcript="", positives=[], fix=None)
+                return result
+        raise EvaluationUnavailable("every OpenRouter key failed")
 
     async def _gate(self, client: Any, model: str, story: str, teacher_ref: str) -> str:
         fence = secrets.token_hex(4).upper()
-        request: dict[str, Any] = {
-            "model": model,
-            "instructions": STORY_GATE_PROMPT,
-            "input": [{"role": "user", "content": story_gate_input(story, fence)}],
-            "text": {"format": {"type": "json_schema", "name": "gate", "schema": GATE_SCHEMA, "strict": True}},
-            "reasoning": {"effort": "none"},
-            "max_output_tokens": 50,
-            "store": False,
-        }
-        if teacher_ref:
-            request["safety_identifier"] = teacher_ref
-        return gate_label(await client.responses.create(**request))
+        request = chat_request(
+            model,
+            STORY_GATE_PROMPT,
+            story_gate_input(story, fence),
+            name="gate",
+            schema=GATE_SCHEMA,
+            max_tokens=50,
+            user_ref=teacher_ref,
+        )
+        return gate_label(await client.chat.completions.create(**request))
 
 
 def _leaky(result: StoryResult, story: str) -> bool:

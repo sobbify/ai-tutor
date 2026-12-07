@@ -524,7 +524,7 @@ class Journey:
         return await self._context(m, run, turn)
 
     def teacher_ref(self) -> str:
-        """A salted hash of the learner for OpenAI's safety_identifier (never her name or id)."""
+        """A salted hash of the learner for OpenRouter's `user` field (never her name or id)."""
         return hashlib.sha256(f"{self.ref_salt}|ai-tutor|{self.learner.uid}".encode()).hexdigest()[:32]
 
     @staticmethod
