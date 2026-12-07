@@ -43,6 +43,7 @@ export const QUESTIONS = 6;
 export const MAX_ASKED = 9;
 export const MIN_SCORED = 4;
 export const MAX_HEARINGS = 2;
+export const MAX_SKIPS = 2;
 export const FIRST_LEVEL = 2;
 /** What a recording "said" in the demo, for each question (a few with slips). */
 export const DEMO_ANSWERS: Record<string, string> = {

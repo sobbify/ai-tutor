@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.5.1 — December 2026
+
+**Fix: the English check could get stuck on a question** (reported on question 5). A recording that
+failed (Saaras refusing an upload over 30 s, a network blip) or caught nothing still used up one of the
+two recordings for that question, so after two she could neither record again nor send anything. Now:
+- Only a recording that was actually heard counts as a try; failures and silence cost nothing.
+- Answers stop by themselves at 28 s, under Saaras' 30-second limit for one upload.
+- "Skip this question" appears after any trouble recording (never scored; up to twice a test, and
+  always when a question's recordings are used up with nothing to send). New `POST
+  /api/tutor/english-test/skip`.
+- The recorder can no longer hang: Stop never waits more than 3 s, a microphone that drops out
+  finishes with what was recorded, and a microphone that doesn't start gives up after 15 s.
+
 ## 1.5.0 — December 2026
 
 **English score.** Every teacher gets a private English score out of 100.

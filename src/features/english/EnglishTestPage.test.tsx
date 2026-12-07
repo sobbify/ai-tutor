@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeMic } from '@/test/fakeMic';
 import { renderRoute, testApi } from '@/test/utils';
+import { ApiError } from '@/api/types';
 
 vi.mock('@/hooks/useRecorder', () => import('@/test/fakeMic'));
 
@@ -60,6 +61,34 @@ describe('English check', () => {
     await answerOnce(user);
     expect(await screen.findByRole('alert')).toHaveTextContent('Please answer the question in English');
     expect(screen.getByText('Question 1 of 6')).toBeInTheDocument();
+  });
+
+  it('a recording that fails or catches nothing never traps her: she records again or skips', async () => {
+    const user = userEvent.setup();
+    const api = testApi();
+    renderRoute('/english-test', api);
+    await user.click(await screen.findByRole('button', { name: 'Start the check' }));
+    await screen.findByText('Question 1 of 6');
+    const prompt = () => document.querySelector('#test-question')?.textContent;
+    const first = prompt();
+    const real = api.listenTest.bind(api);
+    api.listenTest = () => Promise.resolve({ transcript: '', heardToken: '' });
+    await user.click(screen.getByRole('button', { name: 'Start speaking your answer' }));
+    await user.click(await screen.findByRole('button', { name: 'Stop recording' }));
+    expect(await screen.findByText('We didn’t catch that. Please tap the mic and try again.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start speaking your answer' })).toBeEnabled(); // no try used
+    api.listenTest = () => Promise.reject(new ApiError('Couldn’t hear that just now. Please try again.', 502, 'unavailable'));
+    await user.click(screen.getByRole('button', { name: 'Start speaking your answer' }));
+    await user.click(await screen.findByRole('button', { name: 'Stop recording' }));
+    expect(await screen.findByText('Couldn’t hear that just now. Please try again.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start speaking your answer' })).toBeEnabled();
+    // A way past the question: skipping never counts against her.
+    await user.click(screen.getByRole('button', { name: 'Skip this question' }));
+    await vi.waitFor(() => expect(prompt()).not.toBe(first));
+    expect(screen.getByText('Question 1 of 6')).toBeInTheDocument();
+    api.listenTest = real;
+    await answerOnce(user);
+    expect(await screen.findByText('Question 2 of 6')).toBeInTheDocument();
   });
 
   it('home invites her to take the check until it is done', async () => {

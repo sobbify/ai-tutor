@@ -230,7 +230,7 @@ export type TestStatus = z.infer<typeof TestStatusSchema>;
 
 export const EnglishTestSchema = z.object({
   status: TestStatusSchema,
-  question: z.nullable(z.object({ id: z.string(), number: z.int(), prompt: z.string(), triesLeft: z.int() })),
+  question: z.nullable(z.object({ id: z.string(), number: z.int(), prompt: z.string(), triesLeft: z.int(), skipsLeft: z._default(z.int(), 0) })),
   total: z.int(),
   score: z.optional(z.nullable(z.int())),
   band: z.optional(z.nullable(ScoreBandSchema)),

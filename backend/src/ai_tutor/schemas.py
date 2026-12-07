@@ -470,6 +470,7 @@ class TestQuestion(Camel):
     number: int  # 1-based, among the scored answers
     prompt: str
     tries_left: int  # recordings left for this question (the first, and "Record again" once)
+    skips_left: int = 0  # "Skip this question" left (when recording keeps failing)
 
 
 class EnglishTestOut(Camel):
@@ -484,6 +485,10 @@ class TestAnswerIn(Camel):
     question_id: str = Field(min_length=1, max_length=64)
     transcript: str = Field(max_length=2000)
     heard_token: str = Field(min_length=1, max_length=120)
+
+
+class TestSkipIn(Camel):
+    question_id: str = Field(min_length=1, max_length=64)
 
 
 class TestAnswerOut(Camel):

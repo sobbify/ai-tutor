@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router';
 import { t } from '@/i18n';
 import { ApiError } from '@/api/types';
-import { useAnswerTest, useEnglishTest, useListenTest, useStartEnglishTest } from '@/hooks/queries';
+import { useAnswerTest, useEnglishTest, useListenTest, useSkipTest, useStartEnglishTest } from '@/hooks/queries';
 import { useBack } from '@/hooks/useBack';
 import { useRecorder } from '@/hooks/useRecorder';
 import type { EnglishTest, Heard } from '@/types/tutor';
@@ -85,23 +85,31 @@ function Intro({ notice }: { notice?: string }) {
   );
 }
 
+const ANSWER_MAX_MS = 28_000;
+
 type Phase = 'ready' | 'requesting' | 'recording' | 'hearing' | 'heard' | 'checking';
 
 function Questions({ test, question, onDone }: { test: EnglishTest; question: NonNullable<EnglishTest['question']>; onDone: (test: EnglishTest) => void }) {
   const listen = useListenTest();
   const answer = useAnswerTest();
+  const skip = useSkipTest();
+  const testQuery = useEnglishTest();
   const start = useStartEnglishTest();
   const [phase, setPhase] = useState<Phase>('ready');
   const [heard, setHeard] = useState<Heard | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [incomplete, setIncomplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Something went wrong recording this question (the mic, the network, Saaras): offer a way past it.
+  const [trouble, setTrouble] = useState(0);
+  useEffect(() => setTrouble(0), [question.id]);
   // Recordings made since the server last told us how many were left (it counts them too).
   const [recorded, setRecorded] = useState(0);
   useEffect(() => setRecorded(0), [question.id, question.triesLeft]);
   const stopRef = useRef<() => void>(() => undefined);
   const autoStop = useCallback(() => stopRef.current(), []);
-  const recorder = useRecorder({ maxDurationMs: 45_000, onMaxDuration: autoStop, onSilence: autoStop });
+  // Under Saaras' 30-second limit for one upload, even where the browser can't convert to WAV.
+  const recorder = useRecorder({ maxDurationMs: ANSWER_MAX_MS, onMaxDuration: autoStop, onSilence: autoStop });
 
   // A new question: back to the start.
   const shown = useRef(question.id);
@@ -115,13 +123,22 @@ function Questions({ test, question, onDone }: { test: EnglishTest; question: No
   useEffect(() => {
     if (phase !== 'requesting') return;
     if (recorder.status === 'recording') setPhase('recording');
-    if (recorder.status === 'denied' || recorder.status === 'error' || recorder.status === 'unsupported') setPhase('ready');
+    if (recorder.status === 'denied' || recorder.status === 'error' || recorder.status === 'unsupported') {
+      setTrouble((n) => n + 1);
+      setPhase('ready');
+    }
   }, [phase, recorder.status]);
 
-  const failed = (err: unknown, to: Phase) => {
-    setError(err instanceof ApiError || err instanceof Error ? err.message : 'Something went wrong. Please try again.');
-    setPhase(to);
-  };
+  const failed = useCallback(
+    (err: unknown, to: Phase) => {
+      setError(err instanceof ApiError || err instanceof Error ? err.message : 'Something went wrong. Please try again.');
+      setTrouble((n) => n + 1);
+      // The question moved on, or its recordings are used up: catch up with the server.
+      if (err instanceof ApiError && err.code === 'conflict') void testQuery.refetch();
+      setPhase(to);
+    },
+    [testQuery],
+  );
 
   const record = async () => {
     setError(null);
@@ -138,6 +155,13 @@ function Questions({ test, question, onDone }: { test: EnglishTest; question: No
     try {
       const { audio, transcript } = await recorder.stop();
       const words = await listen.mutateAsync({ questionId: question.id, audio, transcript });
+      if (!words.transcript.trim()) {
+        // Nothing was caught: no try is used, she simply records again.
+        setNotice(t.english.notCaught);
+        setTrouble((n) => n + 1);
+        setPhase('ready');
+        return;
+      }
       setRecorded((n) => n + 1);
       setHeard(words);
       setPhase('heard');
@@ -146,10 +170,25 @@ function Questions({ test, question, onDone }: { test: EnglishTest; question: No
     } finally {
       stopping.current = false;
     }
-  }, [listen, question.id, recorder]);
+  }, [failed, listen, question.id, recorder]);
   useEffect(() => {
     stopRef.current = () => void stop();
   }, [stop]);
+
+  const skipIt = async () => {
+    setError(null);
+    setPhase('checking');
+    try {
+      const result = await skip.mutateAsync(question.id);
+      if (result.outcome === 'done') return onDone(result.test);
+      if (result.outcome === 'incomplete') return setIncomplete(true);
+      setNotice(null);
+      setHeard(null);
+      setPhase('ready');
+    } catch (err) {
+      failed(err, 'ready');
+    }
+  };
 
   const send = async () => {
     if (!heard) return;
@@ -181,6 +220,13 @@ function Questions({ test, question, onDone }: { test: EnglishTest; question: No
   }
 
   const triesLeft = Math.max(0, question.triesLeft - recorded);
+  // A way past a question she can't record: after trouble, or with no recordings left and nothing to send.
+  const canSkip = phase === 'ready' && ((question.skipsLeft > 0 && trouble > 0) || triesLeft === 0);
+  const skipButton = canSkip ? (
+    <button type="button" className="mt-[5px] mb-[4.6px] inline-flex h-[24px] items-center rounded-full text-[16px] font-bold text-action hover:underline" onClick={() => void skipIt()}>
+      {t.english.skipQuestion}
+    </button>
+  ) : null;
   let title: ReactNode = null;
   let sub: ReactNode = null;
   let main: ReactNode;
@@ -230,12 +276,13 @@ function Questions({ test, question, onDone }: { test: EnglishTest; question: No
       );
   } else {
     title = t.english.tapToAnswer;
-    sub = phase === 'requesting' ? t.conversation.waitingForMic : t.english.answerNote;
+    sub = phase === 'requesting' ? t.conversation.waitingForMic : canSkip ? t.english.skipNote : t.english.answerNote;
     main = (
-      <BigMic label={t.english.startAnswer} onClick={() => void record()} disabled={phase === 'requesting'} busy={phase === 'requesting'}>
+      <BigMic label={t.english.startAnswer} onClick={() => void record()} disabled={phase === 'requesting' || triesLeft === 0} busy={phase === 'requesting'}>
         <MicGlyph />
       </BigMic>
     );
+    extra = skipButton;
   }
   const micProblem = recorder.status === 'denied' ? t.conversation.micOffFooter : recorder.status === 'unsupported' ? t.conversation.micUnsupported : recorder.status === 'error' ? t.conversation.micError : null;
 

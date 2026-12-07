@@ -80,7 +80,7 @@ const MockStateSchema = z.object({
   nextId: z.number(),
   group: z._default(z.nullable(z.object({ name: z.string(), code: z.string(), createdByMe: z.boolean(), demo: z.boolean() })), null),
   /** The onboarding English test in progress, and her English score with every change to it. */
-  englishTest: z._default(z.nullable(z.object({ items: z.array(z.object({ id: z.string(), hearings: z.int(), status: z.enum(['asked', 'scored', 'skipped']), performance: z.optional(z.number()) })) })), null),
+  englishTest: z._default(z.nullable(z.object({ items: z.array(z.object({ id: z.string(), hearings: z.int(), status: z.enum(['asked', 'scored', 'skipped']), performance: z.optional(z.number()), skippedByHer: z.optional(z.boolean()) })) })), null),
   startScore: z._default(z.nullable(z.int()), null),
   englishScore: z._default(z.nullable(z.int()), null),
   scoreChanges: z._default(z.array(z.object({ runKey: z.string(), momentId: z.string(), before: z.int(), after: z.int(), at: z.string() })), []),
@@ -694,11 +694,12 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
       const state = load();
       const item = currentItem(state, input.questionId);
       if (item.hearings >= english.MAX_HEARINGS) throw new ApiError('Please send your answer', 409, 'conflict');
+      const q = english.questionOf(input.questionId);
+      // No speech-to-text in this browser: pretend the demo answer for this question was said.
+      const transcript = input.transcript?.trim() || (english.DEMO_ANSWERS[q.id] ?? '');
+      if (!transcript) return wait({ transcript: '', heardToken: '' }); // nothing caught: no try used
       item.hearings += 1;
       save(state);
-      const q = english.questionOf(input.questionId);
-      // No speech-to-text in this browser: pretend the demo answer for this level was said.
-      const transcript = input.transcript?.trim() || (english.DEMO_ANSWERS[q.id] ?? '');
       return wait({ transcript, heardToken: `mock:${input.questionId}:${transcript}` });
     },
 
@@ -721,21 +722,18 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
         item.status = 'scored';
         item.performance = grade.performance;
       }
-      const scored = test.items.filter((x) => x.status === 'scored').map((x): [number, number] => [english.questionOf(x.id).level, x.performance ?? 0]);
-      const next = scored.length < english.QUESTIONS && test.items.length < english.MAX_ASKED ? english.nextQuestion(test.items.map((x) => x.id), english.estimate(scored), 'demo') : null;
-      if (next) {
-        test.items.push({ id: next.id, hearings: 0, status: 'asked' });
-        save(state);
-        return wait({ outcome: item.status === 'skipped' ? 'skipped' : 'next', reprompt: item.status === 'skipped' ? 'Let’s try a different question.' : null, test: testOf(state) });
-      }
-      state.englishTest = null;
-      if (scored.length < english.MIN_SCORED) {
-        save(state);
-        return wait({ outcome: 'incomplete', reprompt: null, test: testOf(state) });
-      }
-      state.startScore = state.englishScore = english.toScore(english.estimate(scored));
-      save(state);
-      return wait({ outcome: 'done', reprompt: null, test: testOf(state) });
+      return wait(nextOf(state, test, item.status === 'skipped'));
+    },
+
+    async skipTest(questionId): Promise<TestAnswer> {
+      const state = load();
+      const item = currentItem(state, questionId);
+      const test = state.englishTest;
+      if (!test) throw new ApiError('That question is no longer current', 409, 'conflict');
+      if (item.hearings < english.MAX_HEARINGS && test.items.filter((x) => x.skippedByHer).length >= english.MAX_SKIPS) throw new ApiError('Please answer this question', 409, 'conflict');
+      item.status = 'skipped';
+      item.skippedByHer = true;
+      return wait(nextOf(state, test, true));
     },
 
     async getStories() {
@@ -898,6 +896,25 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
     },
   };
 
+  /** After an answer or a skip: the next question, her score, or (too few answers) a fresh start. */
+  function nextOf(state: MockState, test: NonNullable<MockState['englishTest']>, skipped: boolean): TestAnswer {
+    const scored = test.items.filter((x) => x.status === 'scored').map((x): [number, number] => [english.questionOf(x.id).level, x.performance ?? 0]);
+    const next = scored.length < english.QUESTIONS && test.items.length < english.MAX_ASKED ? english.nextQuestion(test.items.map((x) => x.id), english.estimate(scored), 'demo') : null;
+    if (next) {
+      test.items.push({ id: next.id, hearings: 0, status: 'asked' });
+      save(state);
+      return { outcome: skipped ? 'skipped' : 'next', reprompt: skipped ? 'Let’s try a different question.' : null, test: testOf(state) };
+    }
+    state.englishTest = null;
+    if (scored.length < english.MIN_SCORED) {
+      save(state);
+      return { outcome: 'incomplete', reprompt: null, test: testOf(state) };
+    }
+    state.startScore = state.englishScore = english.toScore(english.estimate(scored));
+    save(state);
+    return { outcome: 'done', reprompt: null, test: testOf(state) };
+  }
+
   function testOf(state: MockState): EnglishTest {
     if (state.startScore !== null) return { status: 'done', question: null, total: english.QUESTIONS, score: state.startScore, band: scoreBand(state.startScore) };
     const item = state.englishTest?.items.at(-1);
@@ -905,7 +922,7 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
     const scored = state.englishTest.items.filter((x) => x.status === 'scored').length;
     return {
       status: 'active',
-      question: { id: item.id, number: Math.min(english.QUESTIONS, scored + 1), prompt: english.questionOf(item.id).prompt, triesLeft: Math.max(0, english.MAX_HEARINGS - item.hearings) },
+      question: { id: item.id, number: Math.min(english.QUESTIONS, scored + 1), prompt: english.questionOf(item.id).prompt, triesLeft: Math.max(0, english.MAX_HEARINGS - item.hearings), skipsLeft: Math.max(0, english.MAX_SKIPS - state.englishTest.items.filter((x) => x.skippedByHer).length) },
       total: english.QUESTIONS,
     };
   }

@@ -83,6 +83,19 @@ export function useAnswerTest() {
   });
 }
 
+export function useSkipTest() {
+  const api = useApi();
+  const qc = useQueryClient();
+  const refresh = useRefreshJourney();
+  return useMutation({
+    mutationFn: (questionId: string) => api.skipTest(questionId),
+    onSuccess: (result) => {
+      qc.setQueryData(queryKeys.englishTest, result.test);
+      if (result.outcome === 'done' || result.outcome === 'incomplete') refresh();
+    },
+  });
+}
+
 export function useSavePreferences() {
   const api = useApi();
   const qc = useQueryClient();

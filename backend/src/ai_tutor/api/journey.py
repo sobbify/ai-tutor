@@ -30,6 +30,7 @@ from ..schemas import (
     SummaryOut,
     TestAnswerIn,
     TestAnswerOut,
+    TestSkipIn,
 )
 from ..services import english, groups
 from ..services import learner as svc
@@ -106,13 +107,25 @@ async def listen_test_answer(
     limit(request, "replies", f"learner:{learner.id}")
     data, mime = await _read_audio(request, audio)
     t = tests(request, db, learner)
-    await t.heard(question_id)  # the current question, and a recording left, before Saaras
+    await t.can_hear(question_id)  # the current question, and a recording left, before Saaras
     st = state(request)
-    words = (await _transcript(request, data, mime, transcript)).strip()
+    words = (await _transcript(request, data, mime, transcript)).strip()  # a failure (502) costs no try
     if not words and data is not None and st.transcriber is None and st.evaluator.name == "rules":
         words = english.DEMO_ANSWERS.get(question_id, "")  # the offline demo
+    if not words:  # nothing caught: no try used, she simply records again
+        return HeardOut(transcript="", heard_token="")
+    await t.heard(question_id)
     token = make_token(st.link_secret, learner.uid, TEST_TOKEN_MOMENT, question_id, words)
     return HeardOut(transcript=words, heard_token=token)
+
+
+@router.post("/english-test/skip", response_model=TestAnswerOut)
+async def skip_english_test_question(
+    body: TestSkipIn, request: Request, db: DB, learner: CurrentLearner
+) -> TestAnswerOut:
+    """When recording keeps failing on a question: skip it (never scored; at most twice a test)."""
+    limit(request, "replies", f"learner:{learner.id}")
+    return await tests(request, db, learner).skip(body.question_id)
 
 
 @router.post("/english-test/answers", response_model=TestAnswerOut)

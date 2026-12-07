@@ -29,6 +29,10 @@ interface Recognition {
 type RecognitionCtor = new () => Recognition;
 
 const BAR_COUNT = 5;
+/** The microphone prompt or device can hang: give up after this and let her try again. */
+const MIC_TIMEOUT_MS = 15_000;
+/** Never wait longer than this for the recorder to hand over its last audio. */
+const STOP_TIMEOUT_MS = 3_000;
 const IDLE_LEVELS = [0.35, 0.6, 0.8, 1, 0.5];
 const MIME_TYPES = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'];
 
@@ -182,7 +186,20 @@ export function useRecorder({
     setStatus('requesting');
     let media: MediaStream;
     try {
-      media = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const asked = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new DOMException('The microphone did not start', 'TimeoutError')), MIC_TIMEOUT_MS);
+      });
+      try {
+        media = await Promise.race([asked, timeout]);
+      } finally {
+        clearTimeout(timer);
+      }
+      // A late answer to a prompt we gave up on: let the microphone go at once.
+      void asked.then((late) => {
+        if (late !== media) late.getTracks().forEach((track) => track.stop());
+      }).catch(() => undefined);
     } catch (err) {
       const name = err instanceof DOMException ? err.name : '';
       setStatus(name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : 'error');
@@ -190,30 +207,52 @@ export function useRecorder({
     }
     stream.current = media;
     chunks.current = [];
-    const mimeType = MIME_TYPES.find((m) => MediaRecorder.isTypeSupported(m));
-    const rec = new MediaRecorder(media, mimeType ? { mimeType } : undefined);
-    rec.ondataavailable = (e) => {
-      if (e.data.size > 0) chunks.current.push(e.data);
+    let rec: MediaRecorder;
+    try {
+      const mimeType = MIME_TYPES.find((m) => MediaRecorder.isTypeSupported(m));
+      rec = new MediaRecorder(media, mimeType ? { mimeType } : undefined);
+      rec.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.current.push(e.data);
+      };
+      rec.start(250);
+    } catch {
+      release();
+      setStatus('error');
+      return;
+    }
+    // The microphone can drop out mid-answer (another app takes it, a headset is unplugged): finish
+    // with what was recorded instead of waiting for a Stop that can never complete.
+    const dropped = () => {
+      if (recorder.current === rec) onMax.current?.();
     };
-    rec.start(250);
+    rec.onerror = dropped;
+    media.getAudioTracks().forEach((track) => track.addEventListener('ended', dropped));
     recorder.current = rec;
     startMeter(media);
     startRecognition();
     maxTimer.current = setTimeout(() => onMax.current?.(), maxDurationMs);
     setStatus('recording');
-  }, [maxDurationMs, startMeter, startRecognition]);
+  }, [maxDurationMs, release, startMeter, startRecognition]);
 
   const stop = useCallback(async (): Promise<RecordingResult> => {
     const rec = recorder.current;
     if (!rec) return { audio: null, transcript: null };
     setStatus('stopping');
-    const stopped = new Promise<void>((resolve) => {
-      rec.onstop = () => resolve();
-    });
-    if (rec.state !== 'inactive') rec.stop();
+    // If the recorder already stopped by itself, "stop" never fires again: don't wait for it.
+    const stopped =
+      rec.state === 'inactive'
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            rec.onstop = () => resolve();
+            try {
+              rec.stop();
+            } catch {
+              resolve();
+            }
+          });
     recognition.current?.stop();
-    const timeout = new Promise<void>((resolve) => setTimeout(resolve, 1500));
-    await Promise.all([stopped, Promise.race([recognitionEnded.current, timeout])]);
+    const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+    await Promise.all([Promise.race([stopped, wait(STOP_TIMEOUT_MS)]), Promise.race([recognitionEnded.current, wait(1500)])]);
     recorder.current = null;
     recognition.current = null;
     release();

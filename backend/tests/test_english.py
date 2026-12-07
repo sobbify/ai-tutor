@@ -270,3 +270,63 @@ def test_without_a_test_conversations_dont_make_a_score(client: TestClient) -> N
     play_through(client, "morning-greeting")
     assert client.get("/api/tutor/progress").json()["english"] is None
     assert client.get("/api/tutor/moments/morning-greeting/summary").json()["score"] is None
+
+
+class FlakyTranscriber:
+    """Saaras failing on demand (a long or broken recording, a network blip), else hearing ``said``."""
+
+    name = "saaras"
+
+    def __init__(self, said: str) -> None:
+        self.said, self.fail, self.calls = said, 0, 0
+
+    async def transcribe(self, audio: bytes, mime_type: str) -> str:
+        from ai_tutor.services.listen import SpeechUnavailable
+
+        self.calls += 1
+        if self.fail:
+            self.fail -= 1
+            raise SpeechUnavailable("saaras unavailable")
+        return self.said
+
+
+def test_a_recording_that_fails_or_catches_nothing_never_traps_her(tmp_path: Any) -> None:
+    """The reported bug: recordings kept failing on a question, used up both tries, and she was stuck."""
+    from ai_tutor.main import create_app
+
+    from .conftest import make_settings
+
+    saaras = FlakyTranscriber(STRONG)
+    with TestClient(create_app(make_settings(tmp_path), transcriber=saaras)) as c:  # type: ignore[arg-type]
+        enter(c)
+        q = c.post("/api/tutor/english-test/start", headers=CSRF).json()["question"]["id"]
+        saaras.fail = 3
+        for _ in range(3):  # Saaras fails three times: no try is used up
+            assert listen(c, q).status_code == 502
+        saaras.said = ""
+        for _ in range(3):  # nothing caught three times: no try is used up either
+            assert listen(c, q).json() == {"transcript": "", "heardToken": ""}
+        assert c.get("/api/tutor/english-test").json()["question"]["triesLeft"] == 2
+        saaras.said = STRONG
+        heard = listen(c, q).json()
+        assert heard["transcript"] == STRONG
+        assert answer(c, q, heard).json()["outcome"] == "next"
+
+
+def test_she_can_skip_a_question_she_cannot_record(client: TestClient) -> None:
+    enter(client)
+    test = client.post("/api/tutor/english-test/start", headers=CSRF).json()
+    assert test["question"]["skipsLeft"] == 2
+    for left in (1, 0):
+        q = test["question"]["id"]
+        r = client.post("/api/tutor/english-test/skip", json={"questionId": q}, headers=CSRF).json()
+        assert r["outcome"] == "skipped" and r["test"]["question"]["id"] != q
+        test = r["test"]
+        assert test["question"]["skipsLeft"] == left and test["question"]["number"] == 1  # never scored
+    q = test["question"]["id"]
+    assert client.post("/api/tutor/english-test/skip", json={"questionId": q}, headers=CSRF).status_code == 409
+    # With both recordings used and nothing sent (say, after a reload), skipping is always allowed.
+    listen(client, q, "We sang songs.")
+    listen(client, q, "We sang songs today.")
+    r = client.post("/api/tutor/english-test/skip", json={"questionId": q}, headers=CSRF)
+    assert r.status_code == 200 and r.json()["outcome"] == "skipped"

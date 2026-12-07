@@ -176,6 +176,7 @@ export function createHttpApi(baseUrl = ''): TutorApi {
     },
     answerTest: (input: TestAnswerInput) =>
       request(`${root}/english-test/answers`, TestAnswerSchema, { method: 'POST', body: json(input), timeoutMs: REPLY_TIMEOUT_MS }),
+    skipTest: (questionId: string) => request(`${root}/english-test/skip`, TestAnswerSchema, { method: 'POST', body: json({ questionId }) }),
     listen: async (id, input: ListenInput) => {
       const form = new FormData();
       form.set('turn_id', input.turnId);

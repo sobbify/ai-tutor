@@ -78,6 +78,8 @@ export interface TutorApi {
   startEnglishTest(): Promise<EnglishTest>;
   listenTest(input: TestListenInput): Promise<Heard>;
   answerTest(input: TestAnswerInput): Promise<TestAnswer>;
+  /** "Skip this question" when recording keeps failing (never scored; at most twice). */
+  skipTest(questionId: string): Promise<TestAnswer>;
   /** Hear a recorded reply: her words exactly as heard (nothing is checked or stored yet). */
   listen(momentId: MomentId, input: ListenInput): Promise<Heard>;
   /** Check the words she read (and maybe fixed). Each line is answered once: `reply.run` is the run after it. */

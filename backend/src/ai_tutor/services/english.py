@@ -187,7 +187,8 @@ BY_ID = {q.id: q for q in QUESTIONS_BANK}
 QUESTIONS = 6  # scored answers in a test (about 2–3 minutes)
 MAX_ASKED = 9  # questions shown at most (some may be skipped)
 MIN_SCORED = 4  # fewer scored answers than this gives no score: she takes the test again
-MAX_HEARINGS = 2  # recordings per question: the first, and "Record again" once
+MAX_HEARINGS = 2  # recordings per question: the first, and "Record again" once (only heard ones count)
+MAX_SKIPS = 2  # "Skip this question" when recording keeps failing (never scored; a test can't be skipped through)
 FIRST_LEVEL = 2
 # The offline demo (no speech recognition): what a recording "said" for each question (a few with slips).
 DEMO_ANSWERS = {
@@ -667,13 +668,28 @@ class EnglishTests:
             raise HTTPException(status.HTTP_409_CONFLICT, "That question is no longer current")
         return test, item
 
-    async def heard(self, question_id: str) -> None:
-        """One more recording of this question (the first, or "Record again" once)."""
-        test, item = await self.current(question_id)
+    async def can_hear(self, question_id: str) -> None:
+        """Before Saaras: the current question, with a recording left (else 409)."""
+        _, item = await self.current(question_id)
         if int(item.get("hearings", 0)) >= MAX_HEARINGS:
             raise HTTPException(status.HTTP_409_CONFLICT, "Please send your answer")
+
+    async def heard(self, question_id: str) -> None:
+        """Count a recording that was heard (words came back). A recording that failed or caught nothing
+        never uses up one of her two tries, so a bad microphone moment can't trap her on a question."""
+        test, item = await self.current(question_id)
         self._update(test, -1, hearings=int(item.get("hearings", 0)) + 1)
         await self.db.flush()
+
+    async def skip(self, question_id: str) -> TestAnswerOut:
+        """Skip a question when recording keeps failing: never scored, at most MAX_SKIPS a test, and always
+        when her recordings for it are used up with nothing sent (so she can never be stuck)."""
+        test, item = await self.current(question_id)
+        used_up = int(item.get("hearings", 0)) >= MAX_HEARINGS
+        if not used_up and sum(1 for x in test.items if x.get("skipped_by") == "her") >= MAX_SKIPS:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Please answer this question")
+        self._update(test, -1, status="skipped", skipped_by="her")
+        return await self._next(test, skipped=True)
 
     async def answer(self, question_id: str, transcript: str) -> TestAnswerOut:
         test, item = await self.current(question_id)
@@ -760,6 +776,7 @@ class EnglishTests:
                 number=min(QUESTIONS, len(self.scored(test)) + 1),
                 prompt=q.prompt,
                 tries_left=max(0, MAX_HEARINGS - int(item.get("hearings", 0))),
+                skips_left=max(0, MAX_SKIPS - sum(1 for x in test.items if x.get("skipped_by") == "her")),
             ),
             total=QUESTIONS,
         )
