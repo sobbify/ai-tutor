@@ -12,7 +12,7 @@ and is **never recorded or stored** — only transcripts are saved.
 
 **The stack:** Sarvam **Saaras v4** hears her (speech to text, verbatim, Indian English) → OpenAI
 **GPT-6 Luna** checks the grammar, corrects her reply and writes the parent's next line (one structured
-answer, nothing stored at OpenAI) → Sarvam **Bulbul v4 Flash** speaks the parent's line (English only,
+answer, nothing stored at OpenAI) → **ElevenLabs** speaks the parent's line (English only,
 each sentence recorded once and replayed free). VANI herself is text only.
 
 **Her words are never autocorrected.** Saaras always runs in `verbatim` mode (fixed in code, not a
@@ -148,7 +148,7 @@ npm run test:e2e     # Playwright + axe accessibility checks (mock build)
   classroom, office, phone call, Diwali). It is still: no animation, no lip sync. Its face follows the
   line's mood (calm / worried / upset), and a "Speaking" badge shows while the parent's line plays.
   - A line with a `videoUrl` (set in Content) shows that video instead, with the line as captions.
-- **Only the parent speaks.** The parent's lines are voiced (Bulbul v4 Flash, else the browser's voice);
+- **Only the parent speaks.** The parent's lines are voiced (ElevenLabs, else the browser's voice);
   VANI, the coach, communicates through text only: hints, corrections, praise, lesson phrases and the first
   chat (where VANI herself talks) are never spoken, on the server (the voice endpoint refuses them) or in
   the browser (the speech store only plays parent lines).
@@ -200,7 +200,7 @@ npm run test:e2e     # Playwright + axe accessibility checks (mock build)
   most **15 lines**, extra questions included. Every step is saved with the run (the extra questions
   in `runs.extra_lines`), so a reload, a lost connection or a restart picks up exactly there.
 - Voice: the parent's lines (including her adaptive reply to what the teacher said and the extra
-  questions) play in Bulbul v4 Flash, English only (`lib/speech.ts` →
+  questions) play in ElevenLabs, English only (`lib/speech.ts` →
   `POST /api/tutor/voice`, prefetched so they start instantly). The browser's speech synthesis is
   the fallback.
 
@@ -261,7 +261,7 @@ the Render blueprint (`render.yaml`), the first admin, backups and a go-live che
 
 ## Quality
 
-- **Backend:** 126 pytest tests pass on SQLite **and** PostgreSQL 16 (realtime audio, Saaras, Bulbul
+- **Backend:** 126 pytest tests pass on SQLite **and** PostgreSQL 16 (realtime audio, Saaras, ElevenLabs
   and GPT-6 Luna against fakes; `ai-tutor audio-check` runs the whole stack against the real
   services with your keys). ruff and mypy `--strict` are clean, and migrations match the models and
   run up and down.
@@ -269,7 +269,7 @@ the Render blueprint (`render.yaml`), the first admin, backups and a go-live che
   articles, prepositions, word order, Indian English that must *not* be "fixed", fillers, Hindi,
   a blunt reply, an off-topic reply, a prompt injection, silence, several slips in one reply).
   `python -m evals.run_feedback_eval` runs them through GPT-6 Luna; `--live` first voices each one
-  with Bulbul and hears it with Saaras, like the app.
+  with ElevenLabs and hears it with Saaras, like the app.
 - **Frontend:** 92 Vitest tests, a Playwright end-to-end flow, and axe WCAG 2.1 AA checks with
   0 violations on every learner and console screen — in light **and** dark.
 - **Google Lighthouse** (production build): Accessibility 100, Best Practices 100, SEO 100 and

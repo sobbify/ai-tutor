@@ -3,7 +3,7 @@
 #   DATABASE_URL=${{Postgres.DATABASE_URL}}   (add a PostgreSQL database to the project first;
 #     without it VANI still starts, on SQLite, which Railway wipes on each deploy unless you add a
 #     volume at /app/backend/data)
-#   OPENAI_API_KEYS and SARVAM_API_KEY (as secret variables), HOST_API_KEY, and ADMIN_BOOTSTRAP_* for the first start
+#   OPENAI_API_KEYS, SARVAM_API_KEY and ELEVENLABS_API_KEY (as secret variables), HOST_API_KEY, and ADMIN_BOOTSTRAP_* for the first start
 #   ENTRY_LINK_SECRET is optional: VANI makes and keeps its own key (admin console → Settings)
 [build]
 builder = "DOCKERFILE"

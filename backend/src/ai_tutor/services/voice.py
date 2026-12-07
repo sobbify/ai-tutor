@@ -1,9 +1,9 @@
-"""The parent's voice: Sarvam Bulbul v4 Flash (Indian English voices), English only.
+"""The parent's voice: ElevenLabs (Flash v2.5 by default), English only.
 
 Only the parent speaks. VANI (the coach) communicates through text alone: her starter words, fixes, praise and
 lesson phrases are never voiced, and neither is the first chat, where VANI herself is the one talking.
 
-Bulbul is billed per character, so the cost is kept down in four ways:
+ElevenLabs is billed per character, so the cost is kept down in four ways:
 
 * Sentence cache: every line is split into sentences, and each sentence is recorded once per voice and
   kept on disk as WAV. A line is played by joining its sentences, so "That's a relief! Ma'am, she ate
@@ -12,16 +12,15 @@ Bulbul is billed per character, so the cost is kept down in four ways:
   recorded in the background at startup, so most lines are already paid for.
 * Only the parent's lines that the app shows this learner can be voiced (``VoiceService.allowed``), so the
   endpoint can't be used as a general text-to-speech service.
-* A daily cap on NEW characters sent to Bulbul (VOICE_NEW_CHARS_PER_DAY); past it the browser's own
+* A daily cap on NEW characters sent to ElevenLabs (VOICE_NEW_CHARS_PER_DAY); past it the browser's own
   voice is used until the next day.
 
-Every line is checked to be English only before it is sent: Bulbul is always asked for en-IN.
+Every line is checked to be English only before it is sent: ElevenLabs is always asked for English.
 """
 
 from __future__ import annotations
 
 import asyncio
-import base64
 import contextlib
 import hashlib
 import os
@@ -35,7 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..logs import log
 from ..models import Learner, Moment, Reply, Run, shown_reply
-from .audio import VOICE_RATE, pcm_to_wav, resample, trim_silence, wav_to_pcm
+from .audio import VOICE_RATE, pcm_to_wav, trim_silence, wav_to_pcm
 from .content import published_moments
 from .evaluator import (
     ASK_MORE_LINE,
@@ -71,7 +70,7 @@ class VoiceUnavailable(RuntimeError):
 
 @dataclass(frozen=True)
 class VoiceProfile:
-    voice: str  # a Bulbul speaker id, e.g. "roopa_en_conversational"
+    voice: str  # an ElevenLabs voice id, e.g. "EXAVITQu4vr4xnSDxMaL"
 
 
 class Synthesizer(Protocol):
@@ -82,23 +81,26 @@ class Synthesizer(Protocol):
         ...
 
 
-class BulbulSynthesizer:
-    name = "bulbul"
+class ElevenLabsSynthesizer:
+    """ElevenLabs text to speech (REST), asked for raw PCM16 mono at the app's own rate (no decoding)."""
+
+    name = "elevenlabs"
+    URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice}"
 
     def __init__(
-        self, api_key: str, model: str = "bulbul:v4-flash", *, pace: float = 1.0, timeout: float = 20.0
+        self, api_key: str, model: str = "eleven_flash_v2_5", *, pace: float = 1.0, timeout: float = 20.0
     ) -> None:
         self._key = api_key
         self.model = model
-        self.pace = pace
+        self.pace = min(max(pace, 0.7), 1.2)  # ElevenLabs accepts speed 0.7-1.2
         self.timeout = timeout
         self._client: Any = None
 
-    def _sarvam(self) -> Any:
+    def _http(self) -> Any:
         if self._client is None:
-            from sarvamai import AsyncSarvamAI
+            import httpx
 
-            self._client = AsyncSarvamAI(api_subscription_key=self._key, timeout=self.timeout)
+            self._client = httpx.AsyncClient(timeout=self.timeout)
         return self._client
 
     async def synthesize(self, text: str, profile: VoiceProfile) -> bytes:
@@ -107,22 +109,27 @@ class BulbulSynthesizer:
         last: Exception | None = None
         for _ in range(2):  # one retry for a dropped connection
             try:
-                result = await asyncio.wait_for(
-                    self._sarvam().text_to_speech.convert(
-                        text=text,
-                        language_code=LANGUAGE,
-                        speaker=profile.voice,
-                        model=self.model,
-                        pace=self.pace,
-                        speech_sample_rate=VOICE_RATE,
-                        output_audio_codec="wav",
+                response = await asyncio.wait_for(
+                    self._http().post(
+                        self.URL.format(voice=profile.voice),
+                        params={"output_format": f"pcm_{VOICE_RATE}"},
+                        headers={"xi-api-key": self._key, "accept": "audio/pcm"},
+                        json={
+                            "text": text,
+                            "model_id": self.model,
+                            "language_code": LANGUAGE.split("-")[0],
+                            "voice_settings": {"speed": self.pace},
+                        },
                     ),
                     self.timeout,
                 )
-                pcm = b""
-                for item in getattr(result, "audios", None) or []:
-                    data, rate = wav_to_pcm(base64.b64decode(item))
-                    pcm += data if rate == VOICE_RATE else resample(data, rate, VOICE_RATE)
+                if response.status_code in (401, 403):
+                    last = RuntimeError(f"HTTP {response.status_code}")
+                    log.warning("elevenlabs_failed", error=f"HTTP {response.status_code}")
+                    break
+                response.raise_for_status()
+                pcm = response.content
+                pcm = pcm[: len(pcm) - len(pcm) % 2]  # whole 16-bit samples only
                 if not pcm:
                     raise VoiceUnavailable("empty audio")
                 return trim_silence(pcm, VOICE_RATE)
@@ -130,10 +137,8 @@ class BulbulSynthesizer:
                 raise
             except Exception as exc:  # noqa: BLE001 - network, quota, auth: the browser voice takes over
                 last = exc
-                log.warning("bulbul_failed", error=type(exc).__name__)
-                if "401" in str(exc) or "403" in str(exc):
-                    break
-        raise VoiceUnavailable(f"bulbul unavailable ({type(last).__name__})")
+                log.warning("elevenlabs_failed", error=type(exc).__name__)
+        raise VoiceUnavailable(f"elevenlabs unavailable ({type(last).__name__})")
 
 
 class VoiceService:
@@ -159,7 +164,7 @@ class VoiceService:
         self._locks: dict[str, asyncio.Lock] = {}
         self._sem = asyncio.Semaphore(concurrency)
         self._billed_day = ""
-        self.billed_chars = 0  # new characters sent to Bulbul today
+        self.billed_chars = 0  # new characters sent to ElevenLabs today
 
     @property
     def enabled(self) -> bool:

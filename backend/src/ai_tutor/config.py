@@ -17,7 +17,11 @@ DEFAULT_SQLITE_URL = f"sqlite+aiosqlite:///{(BACKEND_DIR / 'data' / 'tutor.db').
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", env_file_encoding="utf-8", extra="ignore")
+    # The repo-root .env (where `elevenlabs onboard` writes ELEVENLABS_API_KEY) is read first;
+    # backend/.env wins for any value set in both. Real environment variables win over both.
+    model_config = SettingsConfigDict(
+        env_file=(ROOT_DIR / ".env", BACKEND_DIR / ".env"), env_file_encoding="utf-8", extra="ignore"
+    )
 
     environment: Literal["development", "production", "test"] = "development"
     log_level: str = "INFO"
@@ -46,21 +50,24 @@ class Settings(BaseSettings):
     # "rules" = offline rule-based checker (tests, demos without keys)
     evaluator: Literal["luna", "rules"] = "luna"
 
-    # Sarvam: Saaras v4 hears the teacher (speech to text, verbatim, Indian English) and Bulbul v4 Flash
-    # speaks the parent's lines (English only; VANI is text only). Server-side only, like the OpenAI keys.
+    # Sarvam: Saaras v4 hears the teacher (speech to text, verbatim, Indian English). Server-side only,
+    # like the OpenAI keys.
     sarvam_api_key: str = ""
     sarvam_stt_model: str = "saaras:v4"
     # Saaras always runs in "verbatim" mode (listen.MODE, not a setting): her exact words, never tidied.
-    sarvam_tts_model: str = "bulbul:v4-flash"
-    voice_enabled: bool = True  # parent lines spoken by Bulbul (else the browser's voice); VANI is text only
-    parent_voice: str = "roopa_en_conversational"  # mothers and other parents
-    parent_voice_male: str = "dev_en_conversational"  # fathers, "Mr. …" (from the character's name or role)
-    voice_pace: float = Field(default=1.0, ge=0.5, le=2.0)
+    # ElevenLabs speaks the parent's lines (English only; VANI is text only). Server-side only.
+    elevenlabs_api_key: str = ""
+    elevenlabs_tts_model: str = "eleven_flash_v2_5"
+    voice_enabled: bool = True  # parent lines spoken by ElevenLabs (else the browser's voice); VANI is text only
+    # ElevenLabs voice ids (any voice in your account or the Voice Library, e.g. an Indian English one)
+    parent_voice: str = "EXAVITQu4vr4xnSDxMaL"  # Sarah: mothers and other parents
+    parent_voice_male: str = "JBFqnCBsd6RMkjVDRZzb"  # George: fathers, "Mr. …" (from the character's name or role)
+    voice_pace: float = Field(default=1.0, ge=0.7, le=1.2)  # ElevenLabs speed
     voice_cache_dir: Path = BACKEND_DIR / "data" / "voice"
     voice_prewarm: bool = True  # record every published sentence in the background at startup
     voice_rate_per_minute: int = 60
-    # Bulbul is billed per character. Sentences are recorded once and replayed free; this caps the NEW
-    # characters sent to Bulbul per day (0 = no cap). Past it, the browser's own voice is used.
+    # ElevenLabs is billed per character. Sentences are recorded once and replayed free; this caps the NEW
+    # characters sent to ElevenLabs per day (0 = no cap). Past it, the browser's own voice is used.
     voice_new_chars_per_day: int = 200_000
     live_listen: bool = True  # stream the teacher's reply to Saaras while she speaks (live captions)
     max_listen_seconds: int = 60

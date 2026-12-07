@@ -31,7 +31,7 @@ import { ApiError, type ListenInput, type SubmitReplyInput, type TestAnswerInput
  *   GET  /api/tutor/moments/{id}/summary          → Summary
  *   GET  /api/tutor/home · POST /onboarding · GET/PUT /preferences · DELETE /me/data
  *   GET/POST /api/tutor/stories · DELETE /stories/{id} · GET /api/tutor/certificate
- *   POST /api/tutor/voice                         { text } → audio/wav (Sarvam Bulbul, English; see lib/audio/voice.ts)
+ *   POST /api/tutor/voice                         { text } → audio/wav (ElevenLabs, English; see lib/audio/voice.ts)
  *   WS   /ws/practice/{id}                        realtime hearing → Heard (see hooks/useLiveReply.ts)
  *
  * Access: the host app opens `/in?uid=..&name=..`; the backend sets the HttpOnly `ai_tutor_session`
@@ -58,7 +58,7 @@ const statusCode = (status: number): ApiError['code'] => {
 
 const VOICE_TIMEOUT_MS = 30_000;
 
-/** A line in Bulbul's voice (WAV bytes). Only lines the app shows this learner are allowed. */
+/** A line in ElevenLabs' voice (WAV bytes). Only lines the app shows this learner are allowed. */
 export async function fetchVoice(text: string, baseUrl: string = import.meta.env.VITE_API_BASE_URL ?? ''): Promise<ArrayBuffer> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), VOICE_TIMEOUT_MS);

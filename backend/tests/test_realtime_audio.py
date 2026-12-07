@@ -1,4 +1,4 @@
-"""Bulbul voice endpoint, the realtime practice WebSocket (Saaras streaming) and the GPT-6 Luna checker,
+"""ElevenLabs voice endpoint, the realtime practice WebSocket (Saaras streaming) and the GPT-6 Luna checker,
 all with fake Sarvam / OpenAI services (no network)."""
 
 from __future__ import annotations
@@ -156,7 +156,7 @@ def test_worklet_is_served_as_javascript(client: TestClient) -> None:
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/javascript")
 
 
-# ---- voice (Bulbul) ---------------------------------------------------------------------------------
+# ---- voice (ElevenLabs) ---------------------------------------------------------------------------------
 
 
 def test_voice_speaks_known_lines_only_and_caches_each_sentence(audio_client: TestClient, synth: FakeSynth) -> None:
@@ -166,7 +166,7 @@ def test_voice_speaks_known_lines_only_and_caches_each_sentence(audio_client: Te
     assert r.status_code == 200 and r.headers["content-type"] == "audio/wav" and r.content[:4] == b"RIFF"
     assert r.headers["cache-control"] == "no-store"
     recorded = len(synth.calls)
-    assert recorded >= 1 and all(p.voice == "roopa_en_conversational" for _, p in synth.calls)
+    assert recorded >= 1 and all(p.voice == "EXAVITQu4vr4xnSDxMaL" for _, p in synth.calls)
     again = audio_client.post("/api/tutor/voice", json={"text": line}, headers=CSRF)
     assert again.content == r.content and len(synth.calls) == recorded  # every sentence from the disk cache
 
@@ -182,7 +182,7 @@ def test_voice_speaks_known_lines_only_and_caches_each_sentence(audio_client: Te
     father = audio_client.get("/api/tutor/moments/pickup-update").json()
     first = father["turns"][0]["parentLine"]
     assert audio_client.post("/api/tutor/voice", json={"text": first}, headers=CSRF).status_code == 200
-    assert synth.calls[-1][1].voice == "dev_en_conversational"
+    assert synth.calls[-1][1].voice == "JBFqnCBsd6RMkjVDRZzb"
 
 
 def test_voice_is_english_only(audio_client: TestClient, synth: FakeSynth) -> None:
@@ -191,31 +191,54 @@ def test_voice_is_english_only(audio_client: TestClient, synth: FakeSynth) -> No
     assert synth.calls == []
 
 
-def test_bulbul_never_gets_a_hindi_line() -> None:
-    from ai_tutor.services.voice import BulbulSynthesizer
+def test_elevenlabs_never_gets_a_hindi_line() -> None:
+    from ai_tutor.services.voice import ElevenLabsSynthesizer
 
-    synth = BulbulSynthesizer("sk-test")
+    synth = ElevenLabsSynthesizer("sk-test")
     with pytest.raises(VoiceUnavailable):
-        asyncio.run(synth.synthesize("Theek hai, ma'am.", VoiceProfile("ritu_en_edtech")))
+        asyncio.run(synth.synthesize("Theek hai, ma'am.", VoiceProfile("voice-1")))
 
 
-def test_bulbul_request_is_english_and_decoded() -> None:
-    from ai_tutor.services.voice import BulbulSynthesizer
+def test_elevenlabs_request_is_english_and_decoded() -> None:
+    import httpx
+
+    from ai_tutor.services.voice import ElevenLabsSynthesizer
 
     seen: dict[str, Any] = {}
-    wav = pcm_to_wav(b"\x00\x00" * 100 + b"\xff\x7f" * 2205 + b"\x00\x00" * 100, 22_050)
+    pcm_in = b"\x00\x00" * 100 + b"\xff\x7f" * 2400 + b"\x00\x00" * 100
 
-    class TTS:
-        async def convert(self, **kwargs: Any) -> object:
-            seen.update(kwargs)
-            return SimpleNamespace(audios=[base64.b64encode(wav).decode()])
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["key"] = request.headers["xi-api-key"]
+        seen.update(json.loads(request.content))
+        return httpx.Response(200, content=pcm_in)
 
-    synth = BulbulSynthesizer("sk-test", "bulbul:v4-flash")
-    synth._client = SimpleNamespace(text_to_speech=TTS())
-    pcm = asyncio.run(synth.synthesize("Lovely! That was very well said.", VoiceProfile("ritu_en_edtech")))
-    assert seen["language_code"] == "en-IN" and seen["model"] == "bulbul:v4-flash"
-    assert seen["speaker"] == "ritu_en_edtech"
-    assert seen["speech_sample_rate"] == 24_000 and pcm  # resampled to the app's 24 kHz
+    synth = ElevenLabsSynthesizer("sk-test", "eleven_flash_v2_5")
+    synth._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    pcm = asyncio.run(synth.synthesize("Lovely! That was very well said.", VoiceProfile("voice-1")))
+    assert seen["url"].startswith("https://api.elevenlabs.io/v1/text-to-speech/voice-1?")
+    assert "output_format=pcm_24000" in seen["url"] and seen["key"] == "sk-test"
+    assert seen["language_code"] == "en" and seen["model_id"] == "eleven_flash_v2_5"
+    assert seen["text"] == "Lovely! That was very well said." and pcm
+
+
+def test_elevenlabs_bad_key_falls_back_to_browser_voice() -> None:
+    import httpx
+
+    from ai_tutor.services.voice import ElevenLabsSynthesizer
+
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(401)
+
+    synth = ElevenLabsSynthesizer("sk-bad")
+    synth._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    with pytest.raises(VoiceUnavailable):
+        asyncio.run(synth.synthesize("Good morning, ma'am.", VoiceProfile("voice-1")))
+    assert calls == 1  # no retry on a bad key
 
 
 def test_male_parents_are_recognised() -> None:
@@ -234,7 +257,7 @@ def test_only_the_parent_is_ever_voiced(audio_client: TestClient, synth: FakeSyn
 
     moment = audio_client.get("/api/tutor/moments/morning-greeting").json()
     turn = moment["turns"][0]
-    assert voiced(turn["parentLine"]) == 200 and synth.calls[-1][1].voice == "roopa_en_conversational"
+    assert voiced(turn["parentLine"]) == 200 and synth.calls[-1][1].voice == "EXAVITQu4vr4xnSDxMaL"
     # VANI is text only: the model reply, a lesson phrase and her fixes (even once shown) are never voiced.
     assert turn["hint"]["kind"] == "sentence" and voiced(turn["hint"]["text"]) == 404
     for phrase in moment["lesson"]["phrases"]:
@@ -247,8 +270,8 @@ def test_only_the_parent_is_ever_voiced(audio_client: TestClient, synth: FakeSyn
     # The parent's adaptive reply (a reaction and the extra question) is voiced, in the parent's voice.
     assert last["followUp"] and voiced(last["followUp"]) == 200
     assert voiced(last["run"]["extraTurns"][0]["parentLine"]) == 200
-    assert synth.calls[-1][1].voice == "roopa_en_conversational"
-    assert {p.voice for _, p in synth.calls} == {"roopa_en_conversational"}
+    assert synth.calls[-1][1].voice == "EXAVITQu4vr4xnSDxMaL"
+    assert {p.voice for _, p in synth.calls} == {"EXAVITQu4vr4xnSDxMaL"}
 
 
 def test_the_first_chat_is_text_only(audio_client: TestClient, synth: FakeSynth) -> None:
@@ -294,7 +317,7 @@ def test_prewarm_records_every_published_sentence_once(settings: Settings, synth
         said = {text for text, _ in synth.calls}
         assert "See you soon!" in said and GOODBYE_LINE.startswith("Thank you so much")  # split into sentences
         assert "Lovely!" not in said  # VANI's words are never recorded: only the parents speak
-        assert {p.voice for _, p in synth.calls} <= {"roopa_en_conversational", "dev_en_conversational"}
+        assert {p.voice for _, p in synth.calls} <= {"EXAVITQu4vr4xnSDxMaL", "JBFqnCBsd6RMkjVDRZzb"}
         c.portal.call(st.voice.prewarm, st.db.sessionmaker)
         assert len(synth.calls) == made  # nothing re-recorded
 

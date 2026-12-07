@@ -7,7 +7,7 @@ import wave
 from array import array
 
 LISTEN_RATE = 16_000  # browser → us → Saaras: PCM16 mono 16 kHz (AudioWorklet downsampling)
-VOICE_RATE = 24_000  # Bulbul → us → browser: PCM16 mono 24 kHz
+VOICE_RATE = 24_000  # ElevenLabs → us → browser: PCM16 mono 24 kHz
 
 
 def pcm_to_wav(pcm: bytes, rate: int) -> bytes:

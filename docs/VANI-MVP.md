@@ -33,7 +33,7 @@ Decisions taken with the product owner for this stage:
 | 4 | Friendly baseline chat, never shown as a score | P0 | ✅ | "Say Hello to VANI" (3 lines, no feedback shown) → hidden profile |
 | 5 | Her hardest moment shown first | P1 | ✅ | `/welcome` step 2; recommended first, unlocked even if a later week |
 | 6 | Scenario-first home | P0 | ✅ | Home: today's moment, 3-week map, Rehearse Anytime |
-| 7 | Voice role-play with an AI parent | P0 | ✅ | Bulbul v4 Flash voices (English only); the parent reacts to what she said, then carries on with the script |
+| 7 | Voice role-play with an AI parent | P0 | ✅ | ElevenLabs voices (English only); the parent reacts to what she said, then carries on with the script |
 | 8 | Hear → learn → speak again | P0 | ✅ | Learn step (hear + save phrases, tip) → role-play → "Say It Again" |
 | 9 | Meaning side by side | P0 | ⏸ English only (decision) | — |
 | 10 | "Say it my way" | P0 | ◑ | Fixes keep her words; translation from her language comes with FR-3 |
@@ -116,11 +116,11 @@ One prompt (`services/evaluator.py`) drives both the realtime coach and the fall
 - **Never about accent**, and instructions spoken inside a reply are ignored.
 
 `backend/evals/feedback_cases.json` holds the cases used to tune this; run them against GPT-6 Luna
-with `python -m evals.run_feedback_eval` (add `--live` to voice each with Bulbul and hear it with
+with `python -m evals.run_feedback_eval` (add `--live` to voice each with ElevenLabs and hear it with
 Saaras first).
 
-**Keys and cost:** `OPENAI_API_KEYS` (GPT-6 Luna) and `SARVAM_API_KEY` (Saaras + Bulbul) are server
-secrets. Bulbul is billed per character, so every sentence is recorded once and replayed free, the
+**Keys and cost:** `OPENAI_API_KEYS` (GPT-6 Luna) and `SARVAM_API_KEY` (Saaras) and `ELEVENLABS_API_KEY` (voice) are server
+secrets. ElevenLabs is billed per character, so every sentence is recorded once and replayed free, the
 coach's praise and the parent's reactions are fixed wording, and `VOICE_NEW_CHARS_PER_DAY` caps new
 characters.
 

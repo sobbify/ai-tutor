@@ -25,7 +25,9 @@ services:
         generateValue: true
       - key: OPENAI_API_KEYS # GPT-6 Luna key(s), comma-separated (secret: set in the dashboard)
         sync: false
-      - key: SARVAM_API_KEY # Saaras v4 + Bulbul v4 Flash (secret: set in the dashboard)
+      - key: SARVAM_API_KEY # Saaras v4 (secret: set in the dashboard)
+        sync: false
+      - key: ELEVENLABS_API_KEY # ElevenLabs voice (secret: set in the dashboard)
         sync: false
       - key: ADMIN_BOOTSTRAP_USERNAME # first admin, created on the first start; then delete both
         sync: false

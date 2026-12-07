@@ -71,9 +71,10 @@ def setup_env(force: bool = False) -> None:
         if not k:
             break
         keys.append(k)
-    sarvam = ""
+    sarvam = eleven = ""
     if keys:
-        sarvam = getpass.getpass("Paste your Sarvam key for Saaras + Bulbul (hidden): ").strip()
+        sarvam = getpass.getpass("Paste your Sarvam key for Saaras (hidden): ").strip()
+        eleven = getpass.getpass("Paste your ElevenLabs key for the voice (hidden; Enter to skip): ").strip()
     live = bool(keys and sarvam)
     lines = []
     for line in (BACKEND / ".env.example").read_text(encoding="utf-8").splitlines():
@@ -81,6 +82,8 @@ def setup_env(force: bool = False) -> None:
             line = "OPENAI_API_KEYS=" + ",".join(keys)
         elif line.startswith("SARVAM_API_KEY="):
             line = "SARVAM_API_KEY=" + sarvam
+        elif line.startswith("ELEVENLABS_API_KEY="):
+            line = "ELEVENLABS_API_KEY=" + eleven
         elif line.startswith("EVALUATOR="):
             line = "EVALUATOR=" + ("luna" if live else "rules")
         lines.append(line)
@@ -89,7 +92,8 @@ def setup_env(force: bool = False) -> None:
         os.chmod(ENV, 0o600)
     say(
         "run",
-        f"Wrote backend/.env ({len(keys)} OpenAI key(s), Sarvam key {'set' if sarvam else 'not set'}; "
+        f"Wrote backend/.env ({len(keys)} OpenAI key(s), Sarvam key {'set' if sarvam else 'not set'}, "
+        f"ElevenLabs key {'set' if eleven else 'not set'}; "
         f"checker={'GPT-6 Luna' if live else 'rules (offline): both keys are needed for the real stack'}).",
     )
 
@@ -124,6 +128,7 @@ def ensure_python_deps() -> None:
         "fastapi",
         "openai",
         "sarvamai",
+        "httpx",
         "websockets",
         "multipart",
         "pydantic_settings",

@@ -2,10 +2,11 @@
 """Feedback-quality eval: runs every case in feedback_cases.json through the real coach (GPT-6 Luna).
 
     python -m evals.run_feedback_eval              # text path: each scripted reply → GPT-6 Luna
-    python -m evals.run_feedback_eval --live       # full path: Bulbul voices it → Saaras v4 hears it → GPT-6 Luna
+    python -m evals.run_feedback_eval --live       # full path: ElevenLabs voices it → Saaras v4 hears it → GPT-6 Luna
     ... --only future-will,plural  --model gpt-6-luna  --repeat 2
 
-Keys come from backend/.env (OPENAI_API_KEYS; SARVAM_API_KEY for --live). Use preview keys, not production.
+Keys come from backend/.env (OPENAI_API_KEYS; SARVAM_API_KEY and ELEVENLABS_API_KEY for --live).
+Use preview keys, not production.
 
 Prints one line per case (✓ / ✗ and why) and a score. Never prints keys. Transcripts here are
 scripted test sentences, not anyone's real speech.
@@ -149,12 +150,12 @@ async def run_text(case: dict[str, Any], ctx: LineContext, ev: LunaEvaluator) ->
 
 
 async def run_live(case: dict[str, Any], ctx: LineContext, settings: Settings, ev: LunaEvaluator) -> Evaluation | None:
-    """Bulbul reads the reply aloud (mistakes kept), Saaras v4 hears it as the app would, Luna checks it."""
+    """ElevenLabs reads the reply aloud (mistakes kept), Saaras v4 hears it as the app would, Luna checks it."""
     from ai_tutor.services.audio import LISTEN_RATE, VOICE_RATE, resample
     from ai_tutor.services.listen import Heard, SaarasListener
-    from ai_tutor.services.voice import BulbulSynthesizer, VoiceProfile
+    from ai_tutor.services.voice import ElevenLabsSynthesizer, VoiceProfile
 
-    synth = BulbulSynthesizer(settings.sarvam_api_key, settings.sarvam_tts_model)
+    synth = ElevenLabsSynthesizer(settings.elevenlabs_api_key, settings.elevenlabs_tts_model)
     pcm = await synth.synthesize(case["said"], VoiceProfile(settings.coach_voice))
     mic = resample(pcm, VOICE_RATE, LISTEN_RATE)
     frame = LISTEN_RATE * 2 * 40 // 1000
@@ -174,7 +175,7 @@ async def run_live(case: dict[str, Any], ctx: LineContext, settings: Settings, e
 
 async def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--live", action="store_true", help="voice each reply with Bulbul and stream it to Saaras")
+    ap.add_argument("--live", action="store_true", help="voice each reply with ElevenLabs and stream it to Saaras")
     ap.add_argument("--only", default="")
     ap.add_argument("--model", default="")
     ap.add_argument("--repeat", type=int, default=1)
@@ -185,8 +186,8 @@ async def main() -> int:
     if not len(pool):
         print("Set OPENAI_API_KEYS (env or backend/.env)")
         return 1
-    if args.live and not settings.sarvam_api_key:
-        print("Set SARVAM_API_KEY (env or backend/.env) for --live")
+    if args.live and not (settings.sarvam_api_key and settings.elevenlabs_api_key):
+        print("Set SARVAM_API_KEY and ELEVENLABS_API_KEY (env or backend/.env) for --live")
         return 1
     cases = json.loads((ROOT / "feedback_cases.json").read_text())["cases"]
     if args.only:

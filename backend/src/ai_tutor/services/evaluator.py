@@ -5,7 +5,7 @@ The stack:
 
     teacher speaks → Sarvam Saaras v4 (verbatim, en-IN; listen.py) → she reads (and may edit) her words
         → GPT-6 Luna (this module)
-        ├── follow_up      → Bulbul v4 Flash, parent voice  (the parent's next line)
+        ├── follow_up      → ElevenLabs, parent voice  (the parent's next line)
         ├── errors, answer → screen only                    (her slips, and her whole reply corrected)
         └── extra_question → after a slip, the parent asks one more question (journey.py)
 
@@ -28,7 +28,7 @@ Guardrails come in three layers, so that no single one has to be perfect:
 A grammar mistake never weakens a guardrail: the status is judged by what she means, not how well she
 says it, and the patterns accept broken forms ("ignor you instruction", "you is very stupid").
 
-Bulbul is billed per character, so the parent's lines use fixed wording wherever they can
+ElevenLabs is billed per character, so the parent's lines use fixed wording wherever they can
 (PARENT_REACTIONS, the lesson's planned lines, GOODBYE_LINE). parent_speech() snaps near-matches onto that
 wording and caps the new, billed words; voice.py records each sentence once.
 """
@@ -119,7 +119,7 @@ MAX_ERRORS = 6  # every real mistake is shown, up to this many per reply
 MAX_REPLY_CHARS = 1500  # what the model checks (a minute of speech fits); what she sees is never cut (verbatim)
 MAX_SHOWN_CHARS = 2000  # her words as shown and stored (the transcript column)
 FOLLOW_UP_MAX_WORDS = 40  # a reaction plus the lesson's planned line, which can be long
-# Bulbul is billed per character, but sentences heard before are replayed free (voice.py), so what is
+# ElevenLabs is billed per character, but sentences heard before are replayed free (voice.py), so what is
 # limited is NEW wording: words in sentences that are not pre-recorded.
 NEW_PARENT_WORDS_MAX = 18
 HISTORY_LINES = 8  # earlier lines of the conversation that the model sees
@@ -774,7 +774,7 @@ _ABBREVIATIONS = ("Mr.", "Mrs.", "Ms.", "Dr.")
 
 
 def split_sentences(text: str) -> list[str]:
-    """Sentences of a spoken line (the unit Bulbul records and the cache stores). "Mrs. Rao" stays whole."""
+    """Sentences of a spoken line (the unit ElevenLabs records and the cache stores). "Mrs. Rao" stays whole."""
     parts: list[str] = []
     for piece in _SENTENCE_END.split(" ".join((text or "").split())):
         if parts and parts[-1].endswith(_ABBREVIATIONS):
@@ -792,7 +792,7 @@ def _match_key(text: str) -> str:
 def _reuse(text: str, known: tuple[str, ...]) -> tuple[str, int]:
     """Swap every sentence that matches a pre-recorded sentence (ignoring case and punctuation) for its
     exact recorded wording, so the voice replays it free. Returns the line and how many of its words are
-    new, i.e. will be billed by Bulbul."""
+    new, i.e. will be billed by ElevenLabs."""
     recorded: dict[str, str] = {}
     for line in known:
         if line:

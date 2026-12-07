@@ -3,8 +3,8 @@ import { serverVoiceAvailable, loadVoice, playBuffer } from './audio/voice';
 
 /**
  * The parent's voice: "Hear Again", the automatic parent line and the speaker button on a parent's
- * bubble. Lines are spoken in Sarvam Bulbul's voice (synthesised and cached by the backend); the
- * browser's own speech synthesis is the fallback (demo build, no keys, Bulbul unavailable).
+ * bubble. Lines are spoken in ElevenLabs' voice (synthesised and cached by the backend); the
+ * browser's own speech synthesis is the fallback (demo build, no keys, ElevenLabs unavailable).
  * Only the parent ever speaks: VANI (the coach) communicates through text alone, so anything whose id
  * isn't a parent line (`parent:…`) is never voiced. One line plays at a time across the app;
  * `speakingId` tells each button whether it is playing.

@@ -34,7 +34,7 @@ from .services.keys import KeyPool, parse_keys
 from .services.link_secret import resolve_link_secret
 from .services.listen import Listener, SaarasListener, SaarasTranscriber, Transcriber
 from .services.story import LunaStoryCoach, RuleBasedStoryCoach, StoryCoach
-from .services.voice import BulbulSynthesizer, Synthesizer, VoiceService, cancel
+from .services.voice import ElevenLabsSynthesizer, Synthesizer, VoiceService, cancel
 
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 CSRF_HEADER = "x-requested-with"
@@ -47,6 +47,8 @@ def build_pool(settings: Settings) -> KeyPool:
         log.warning("no_openai_keys", hint="set OPENAI_API_KEYS in backend/.env (server only) or EVALUATOR=rules")
     if settings.evaluator == "luna" and not settings.sarvam_api_key:
         log.warning("no_sarvam_key", hint="set SARVAM_API_KEY in backend/.env (server only) or EVALUATOR=rules")
+    if settings.evaluator == "luna" and settings.voice_enabled and not settings.elevenlabs_api_key:
+        log.warning("no_elevenlabs_key", hint="set ELEVENLABS_API_KEY in backend/.env (server only) for the voice")
     return pool
 
 
@@ -74,14 +76,17 @@ def build_story_coach(settings: Settings, pool: KeyPool) -> StoryCoach:
 
 
 def build_audio(settings: Settings) -> tuple[Synthesizer | None, Listener | None]:
-    """Bulbul voice + Saaras realtime listening, when a Sarvam key is configured (offline mode: neither)."""
-    key = settings.sarvam_api_key.strip()
-    if settings.evaluator == "rules" or not key:
+    """ElevenLabs voice (with an ElevenLabs key) + Saaras realtime listening (with a Sarvam key); offline: neither."""
+    if settings.evaluator == "rules":
         return None, None
+    key = settings.sarvam_api_key.strip()
+    voice_key = settings.elevenlabs_api_key.strip()
     synth = (
-        BulbulSynthesizer(key, settings.sarvam_tts_model, pace=settings.voice_pace) if settings.voice_enabled else None
+        ElevenLabsSynthesizer(voice_key, settings.elevenlabs_tts_model, pace=settings.voice_pace)
+        if settings.voice_enabled and voice_key
+        else None
     )
-    listener = SaarasListener(key, settings.sarvam_stt_model) if settings.live_listen else None
+    listener = SaarasListener(key, settings.sarvam_stt_model) if settings.live_listen and key else None
     return synth, listener
 
 
@@ -138,7 +143,7 @@ def create_app(
             settings.voice_cache_dir,
             parent_voice=settings.parent_voice,
             parent_voice_male=settings.parent_voice_male,
-            model_tag=f"{settings.sarvam_tts_model}|pace={settings.voice_pace}",
+            model_tag=f"{settings.elevenlabs_tts_model}|pace={settings.voice_pace}",
             new_chars_per_day=settings.voice_new_chars_per_day,
         ),
         story_coach=story_coach or build_story_coach(settings, pool),

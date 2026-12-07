@@ -56,7 +56,7 @@ services:
       ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
       EMBED_ORIGINS: ${EMBED_ORIGINS:-}
     volumes:
-      - voice:/app/backend/data/voice   # Bulbul sentence cache: each sentence paid for once, kept across deploys
+      - voice:/app/backend/data/voice   # ElevenLabs sentence cache: each sentence paid for once, kept across deploys
     ports:
       - "8000:8000"
 

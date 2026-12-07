@@ -1,5 +1,5 @@
 /**
- * One shared AudioContext for the server's voice (Bulbul) and the realtime microphone stream (as in the Live
+ * One shared AudioContext for the server's voice (ElevenLabs) and the realtime microphone stream (as in the Live
  * tutor's AudioEngine). Browsers only let it start after a user gesture, so it is created lazily
  * from a tap (or after the page has been interacted with).
  */

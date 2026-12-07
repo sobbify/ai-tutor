@@ -8,8 +8,8 @@ listening uses WebSockets), so static hosts such as Vercel or Netlify can't run 
 
 ## Keys (read this first)
 
-The stack needs two keys: `OPENAI_API_KEYS` (GPT-6 Luna) and `SARVAM_API_KEY` (Saaras v4 + Bulbul v4
-Flash). Both are **server secrets**:
+The stack needs three keys: `OPENAI_API_KEYS` (GPT-6 Luna), `SARVAM_API_KEY` (Saaras v4) and
+`ELEVENLABS_API_KEY` (the parent's voice). All are **server secrets**:
 
 - Set them only in your host's secret settings (Render / Railway variables) or in a git-ignored
   `.env` on the server. Never in `VITE_*` variables, the frontend, a commit, a ticket or a chat.
@@ -18,7 +18,7 @@ Flash). Both are **server secrets**:
 - Keys are only ever logged masked (`sk-abc…wxyz`). OpenAI calls use `store: false`.
 - Without both keys the app still runs, with the offline rule-based checker (`EVALUATOR=rules`) and
   the browser's voice.
-- **Keep `/app/backend/data/voice` on a volume.** Bulbul is billed per character; each sentence is
+- **Keep `/app/backend/data/voice` on a volume.** ElevenLabs is billed per character; each sentence is
   recorded once into that folder and replayed free. Without a volume, a redeploy records them again.
   `VOICE_NEW_CHARS_PER_DAY` caps new characters per day (default 200,000).
 
@@ -30,7 +30,7 @@ Flash). Both are **server secrets**:
    - `elsa-db`: PostgreSQL.
 3. Render asks for:
    - `OPENAI_API_KEYS`: GPT-6 Luna key(s), comma-separated;
-   - `SARVAM_API_KEY`: Saaras v4 + Bulbul v4 Flash;
+   - `SARVAM_API_KEY`: Saaras v4; `ELEVENLABS_API_KEY`: ElevenLabs voice;
    - `ADMIN_BOOTSTRAP_USERNAME` and `ADMIN_BOOTSTRAP_PASSWORD`: the first console admin (12+
      characters with upper case, lower case and a digit).
    `ENTRY_LINK_SECRET` and `HOST_API_KEY` are generated for you.
@@ -52,7 +52,7 @@ any time from the console (Settings).
 1. In the Railway project, add **New → Database → PostgreSQL** (next to the VANI service).
 2. On the VANI service, open **Variables** and add:
    - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}` (a reference to the database; Railway fills it in);
-   - `OPENAI_API_KEYS` and `SARVAM_API_KEY` (mark them as secret), and `HOST_API_KEY` if Buddy's World fetches reminders;
+   - `OPENAI_API_KEYS`, `SARVAM_API_KEY` and `ELEVENLABS_API_KEY` (mark them as secret), and `HOST_API_KEY` if Buddy's World fetches reminders;
    - `ADMIN_BOOTSTRAP_USERNAME` / `ADMIN_BOOTSTRAP_PASSWORD` for the first start (remove them afterwards).
    `ENTRY_LINK_SECRET` is optional: without it VANI makes its own key on first start.
 3. Deploy. `/api/ready` should show `"database_kind": "postgresql"`. If it shows
@@ -71,7 +71,7 @@ On any Linux VM with Docker (a small one, say 2 vCPU and 2 GB RAM, is a reasonab
 
 ```bash
 git clone https://github.com/siddhgomber/ai-tutor-sarvam-final.git && cd ai-tutor-sarvam-final
-python3 run.py --setup-env        # writes backend/.env with OPENAI_API_KEYS and SARVAM_API_KEY
+python3 run.py --setup-env        # writes backend/.env with OPENAI_API_KEYS, SARVAM_API_KEY and ELEVENLABS_API_KEY
 cp docker.env.example .env
 # Edit .env: POSTGRES_PASSWORD, HOST_API_KEY (long random values, e.g. `openssl rand -base64 36`), and
 # for the first start ADMIN_BOOTSTRAP_USERNAME / ADMIN_BOOTSTRAP_PASSWORD.
@@ -124,14 +124,15 @@ On Windows, `scripts\docker-check.ps1` builds, starts and smoke-tests the stack 
 | `DATABASE_URL` | PostgreSQL. `postgres://…` and `?sslmode=require` URLs are accepted. Empty = SQLite fallback (warned). |
 | `ENTRY_LINK_SECRET` | Optional. 32+ random characters shared with Buddy's World. Empty, or under 16 characters (ignored with a warning) = the deployment makes and keeps its own key. |
 | `OPENAI_API_KEYS` | GPT-6 Luna key(s), comma-separated (secret). Without a working key, replies show "try again". |
-| `SARVAM_API_KEY` | Saaras v4 (hearing) and Bulbul v4 Flash (voice) (secret). |
+| `SARVAM_API_KEY` | Saaras v4 (hearing) (secret). |
+| `ELEVENLABS_API_KEY` | ElevenLabs voice for the parent's lines (secret). `ELEVENLABS_TTS_MODEL` defaults to `eleven_flash_v2_5`. |
 | `EVALUATOR` | `luna` (the real stack) or `rules` (offline). |
 | `HOST_API_KEY` | Turns on the reminders feed for Buddy's World. |
 | `EMBED_ORIGINS` | Only if Buddy's World shows VANI in an `<iframe>`. |
 | `SCHOOL_TIMEZONE` | Streaks, school days and reminder times (default `Asia/Kolkata`). |
 | `FORWARDED_ALLOW_IPS` | Proxies trusted for `X-Forwarded-For` / `-Proto` (default `*`, right for Railway and Render). On your own server, set the reverse proxy's address. |
-| `PARENT_VOICE` / `PARENT_VOICE_MALE` | Bulbul v4 Flash speakers: mothers (`roopa_en_conversational`), fathers and "Mr." (`dev_en_conversational`). Only parents speak: VANI is text only. |
-| `VOICE_NEW_CHARS_PER_DAY` | Cap on new characters sent to Bulbul per day (0 = none). |
+| `PARENT_VOICE` / `PARENT_VOICE_MALE` | ElevenLabs speakers: mothers (`EXAVITQu4vr4xnSDxMaL` (Sarah)), fathers and "Mr." (`JBFqnCBsd6RMkjVDRZzb` (George)). Only parents speak: VANI is text only. |
+| `VOICE_NEW_CHARS_PER_DAY` | Cap on new characters sent to ElevenLabs per day (0 = none). |
 
 Run **one** app container. Rate limits and the realtime sockets live in memory.
 
@@ -142,7 +143,7 @@ Run **one** app container. Rate limits and the realtime sockets live in memory.
 - [ ] The link key is with Buddy's World's server team (admin console → Settings → Buddy's World link key).
 - [ ] A signed link from `python -m ai_tutor make-link <uid> <name>` opens the app; the same link
       edited by hand shows "This link has expired".
-- [ ] `docker compose exec app python -m ai_tutor audio-check` (or the service shell) runs Bulbul,
+- [ ] `docker compose exec app python -m ai_tutor audio-check` (or the service shell) runs ElevenLabs,
       Saaras and GPT-6 Luna end to end with the production keys.
 - [ ] One full practice in Chrome on an Android phone: microphone prompt, "tap Stop" while speaking
       (and the auto-stop after 5 s of quiet), her words to check and edit before sending, a reply with a

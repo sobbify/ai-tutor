@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Voice: ElevenLabs replaces Sarvam Bulbul v4 Flash.** Saaras v4 still hears the teacher.
+- New `ELEVENLABS_API_KEY` (secret) and `ELEVENLABS_TTS_MODEL` (default `eleven_flash_v2_5`);
+  `SARVAM_TTS_MODEL` is gone. `PARENT_VOICE` / `PARENT_VOICE_MALE` are now ElevenLabs voice ids
+  (defaults Sarah and George); `VOICE_PACE` is 0.7–1.2.
+- Audio comes back as raw PCM16 at 24 kHz, always asked for English. Cached sentences are keyed by
+  model, so everything is recorded once more with the new voice.
+
 ## 1.5.0 — December 2026
 
 **English score.** Every teacher gets a private English score out of 100.

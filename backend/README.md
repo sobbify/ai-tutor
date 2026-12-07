@@ -5,8 +5,8 @@ set up, or on **PostgreSQL** through `DATABASE_URL`. The stack:
 
     teacher speaks → Sarvam Saaras v4 (verbatim, en-IN; services/listen.py) → transcript
                    → GPT-6 Luna (services/evaluator.py, one strict JSON answer)
-                        ├── spoken    → Bulbul v4 Flash, coach voice   (praise, only when there is no slip)
-                        ├── follow_up → Bulbul v4 Flash, parent voice  (the parent's next line, once she moves on)
+                        ├── spoken    → ElevenLabs, coach voice   (praise, only when there is no slip)
+                        ├── follow_up → ElevenLabs, parent voice  (the parent's next line, once she moves on)
                         ├── errors    → screen only                    (every slip)
                         └── hints     → screen only, one per tap        (three hints; the 4th is the answer)
 
@@ -33,7 +33,7 @@ ends. Only transcripts, feedback and the private signals are saved. OpenAI reque
 - **Resend-safe:** every reply carries a `reply_id` (a UUID from the app); a resend returns the saved
   result and is never checked or counted twice. Two tabs saving the same try → 409.
 - **Adaptive parent:** the parent's next line is a short fixed reaction plus the planned line, word
-  for word (new words only when the planned line no longer fits, and capped), so Bulbul replays it.
+  for word (new words only when the planned line no longer fits, and capped), so ElevenLabs replays it.
 
 ### Realtime audio
 
@@ -41,14 +41,14 @@ ends. Only transcripts, feedback and the private signals are saved. OpenAI reque
   while the teacher speaks; the server relays them to Saaras v4 streaming (`pcm_s16le`, 250 ms
   pieces) for live captions. On Stop it sends Saaras a flush and uses the finished transcript; if
   the stream was unreachable or gave nothing, the recorded audio goes to Saaras REST instead.
-- **Voice** — `POST /api/tutor/voice`: parent lines (`roopa_en_conversational`; fathers and "Mr. …"
-  use `dev_en_conversational`), the coach's praise, model replies and grammar fixes
-  (`ritu_en_edtech`) in Bulbul v4 Flash, **English only** (every line is checked before it is sent;
-  Bulbul is always asked for `en-IN`). Lines are split into sentences and each sentence is recorded
+- **Voice** — `POST /api/tutor/voice`: parent lines (`EXAVITQu4vr4xnSDxMaL` (Sarah); fathers and "Mr. …"
+  use `JBFqnCBsd6RMkjVDRZzb` (George)), the coach's praise, model replies and grammar fixes
+  (`ritu_en_edtech`) in ElevenLabs, **English only** (every line is checked before it is sent;
+  ElevenLabs is always asked for `en-IN`). Lines are split into sentences and each sentence is recorded
   once per voice and cached on disk, so a line made of known sentences costs nothing. Every published
   sentence and the fixed praise/reaction lines are recorded at startup. `VOICE_NEW_CHARS_PER_DAY`
   caps new characters. Only text the app shows that learner can be voiced.
-- **Self-test** — `ai-tutor audio-check` runs Bulbul → Saaras streaming → GPT-6 Luna against the
+- **Self-test** — `ai-tutor audio-check` runs ElevenLabs → Saaras streaming → GPT-6 Luna against the
   real services with your keys, printing the timings and the hints.
 
 ```
@@ -58,7 +58,7 @@ src/ai_tutor/
 ├── models.py        learners, learner_sessions, moments, turns, runs, replies, admin_users, admin_sessions, audit_log
 ├── api/             entry (/in), journey (/api/tutor), practice_ws (/ws/practice), admin (/api/admin), health, web
 ├── services/        journey rules (retries, hints, RESPONSELEVEL), content, admin queries,
-│                    evaluator (GPT-6 Luna) + key pool, listen (Saaras v4), voice (Bulbul v4 Flash
+│                    evaluator (GPT-6 Luna) + key pool, listen (Saaras v4), voice (ElevenLabs
 │                    + sentence cache), audio helpers,
 │                    programme (days, streak, hidden levels + assessment), learner (home, phrasebook,
 │                    stories, certificate, delete my data, nudges), story
@@ -92,13 +92,14 @@ Or just run `python run.py` from the repo root.
 | `OPENAI_API_KEYS` | | **secret.** GPT-6 Luna; comma-separated or JSON list; failed keys are parked, the next one is tried |
 | `OPENAI_EVAL_MODEL` | `gpt-6-luna` | a comma-separated chain tried in order |
 | `OPENAI_TIMEOUT_SECONDS` / `OPENAI_MODERATION_MODEL` | 25 / `omni-moderation-latest` | moderation runs alongside each check (`""` = off) |
-| `SARVAM_API_KEY` | | **secret.** Saaras v4 and Bulbul v4 Flash |
+| `SARVAM_API_KEY` | | **secret.** Saaras v4 |
 | `SARVAM_STT_MODEL` | `saaras:v4` | always run in `verbatim` mode (not a setting): her exact words, never autocorrected |
-| `SARVAM_TTS_MODEL` / `VOICE_PACE` | `bulbul:v4-flash` / 1.0 | |
-| `LIVE_LISTEN` / `VOICE_ENABLED` | `true` / `true` | realtime listening / Bulbul voice (else upload + browser voice) |
-| `PARENT_VOICE` / `PARENT_VOICE_MALE` / `COACH_VOICE` | `roopa_en_conversational` / `dev_en_conversational` / `ritu_en_edtech` | Bulbul v4 Flash speakers. A parent whose name or role says father, dad, uncle, grandfather or "Mr." uses `PARENT_VOICE_MALE`. |
+| `ELEVENLABS_API_KEY` | | **secret.** ElevenLabs voice |
+| `ELEVENLABS_TTS_MODEL` / `VOICE_PACE` | `eleven_flash_v2_5` / 1.0 | pace 0.7–1.2 |
+| `LIVE_LISTEN` / `VOICE_ENABLED` | `true` / `true` | realtime listening / ElevenLabs voice (else upload + browser voice) |
+| `PARENT_VOICE` / `PARENT_VOICE_MALE` / `COACH_VOICE` | `EXAVITQu4vr4xnSDxMaL` (Sarah) / `JBFqnCBsd6RMkjVDRZzb` (George) / `ritu_en_edtech` | ElevenLabs speakers. A parent whose name or role says father, dad, uncle, grandfather or "Mr." uses `PARENT_VOICE_MALE`. |
 | `VOICE_CACHE_DIR` / `VOICE_PREWARM` | `backend/data/voice` / `true` | sentence cache (keep it on a volume); record every sentence at startup |
-| `VOICE_NEW_CHARS_PER_DAY` | 200000 | cap on new characters sent to Bulbul per day (0 = none) |
+| `VOICE_NEW_CHARS_PER_DAY` | 200000 | cap on new characters sent to ElevenLabs per day (0 = none) |
 | `MAX_LISTEN_SECONDS` / `VOICE_RATE_PER_MINUTE` | 60 / 60 | longest streamed reply; voice requests per learner |
 | `MAX_STORY_SECONDS` | 120 | longest "Tell me what happened" |
 | `SCHOOL_TIMEZONE` | `Asia/Kolkata` | programme days, streak and reminders |
@@ -124,7 +125,7 @@ Or just run `python run.py` from the repo root.
 | `WS /ws/practice/{id}` | realtime reply: `start` → PCM frames → `stop` → `reply` (see `api/practice_ws.py`) |
 | `POST /api/tutor/moments/{id}/replies` | upload fallback: multipart `turn_id`, `reply_id`, `audio` → the reply's outcome (`retry`, `next`, `moved_on`, `redirect`, `not_heard`) and the run after it (502 if hearing or checking is down). `transcript` is used only in offline mode |
 | `POST /api/tutor/moments/{id}/hints` | `{turnId, number}` → the next hint after a reply with a slip (409 when none is allowed) |
-| `POST /api/tutor/voice` | `{text}` → `audio/wav` in Bulbul's voice, English only (404 for text the app doesn't show; 204 if voice is off) |
+| `POST /api/tutor/voice` | `{text}` → `audio/wav` in ElevenLabs' voice, English only (404 for text the app doesn't show; 204 if voice is off) |
 | `GET /api/tutor/home` | programme day/week, streak, today's moment, story suggestion, certificate |
 | `POST /api/tutor/onboarding` · `GET/PUT /api/tutor/preferences` | consent (required before practice → 428), hardest moment, quiet mode, reminder time |
 | `POST …/run {restart, quick}` | `quick` = Rehearse now (first 3 lines); runs carry their own `turnIds` (hidden level) |
@@ -160,7 +161,7 @@ PYTHONPATH=src alembic upgrade head        # or: python -m ai_tutor migrate
 pip install -r requirements-dev.txt
 ruff check src tests && ruff format --check src tests && mypy src
 pytest                                                   # SQLite
-ai-tutor audio-check                                     # Bulbul → Saaras → GPT-6 Luna with real keys
+ai-tutor audio-check                                     # ElevenLabs → Saaras → GPT-6 Luna with real keys
 python -m evals.run_feedback_eval [--live]               # feedback-quality eval on the real coach (needs keys)
 TEST_DATABASE_URL=postgresql+asyncpg://u:p@localhost/tutor_test pytest   # PostgreSQL
 ```

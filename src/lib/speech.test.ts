@@ -73,7 +73,7 @@ describe('useSpeech', () => {
     expect(useSpeech.getState().speakingId).toBe('parent:b');
   });
 
-  it('never voices VANI: only parent lines are spoken, by Bulbul or the browser', async () => {
+  it('never voices VANI: only parent lines are spoken, by ElevenLabs or the browser', async () => {
     const { useSpeech } = await import('./speech');
     voice.load.mockResolvedValue('buffer');
     for (const id of ['fix:mg-1', 'coach:mg-1', 'lesson:mg:0', 'story-line:1', 'She will settle in.']) {
