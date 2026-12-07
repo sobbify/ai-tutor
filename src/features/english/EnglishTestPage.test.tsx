@@ -91,6 +91,20 @@ describe('English check', () => {
     expect(await screen.findByText('Question 2 of 6')).toBeInTheDocument();
   });
 
+  it('a microphone that gives no sound sends nothing and says how to fix it', async () => {
+    const user = userEvent.setup();
+    const api = testApi();
+    const listen = vi.spyOn(api, 'listenTest');
+    renderRoute('/english-test', api);
+    await user.click(await screen.findByRole('button', { name: 'Start the check' }));
+    fakeMic.dead = true;
+    await user.click(await screen.findByRole('button', { name: 'Start speaking your answer' }));
+    await user.click(await screen.findByRole('button', { name: 'Stop recording' }));
+    expect(await screen.findByRole('alert', { name: 'We can’t hear your microphone' })).toHaveTextContent('Privacy & security');
+    expect(listen).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Skip this question' })).toBeInTheDocument();
+  });
+
   it('home invites her to take the check until it is done', async () => {
     renderRoute('/');
     const invite = (await screen.findByRole('heading', { name: 'Find your English score' })).closest('section') as HTMLElement;

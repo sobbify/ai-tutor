@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/Button';
 import { CheckIcon, RetryIcon, SendIcon } from '@/components/ui/Icons';
 import { SegmentedProgress } from '@/components/ui/Progress';
 import { VaniMark } from '@/components/ui/VaniMark';
+import { MicHelp } from '@/components/ui/MicHelp';
 
 /**
  * The onboarding English check (it replaces the first chat): about 3 minutes, 6 spoken answers. Each
@@ -102,6 +103,7 @@ function Questions({ test, question, onDone }: { test: EnglishTest; question: No
   const [error, setError] = useState<string | null>(null);
   // Something went wrong recording this question (the mic, the network, Saaras): offer a way past it.
   const [trouble, setTrouble] = useState(0);
+  const [micIssue, setMicIssue] = useState(false);
   useEffect(() => setTrouble(0), [question.id]);
   // Recordings made since the server last told us how many were left (it counts them too).
   const [recorded, setRecorded] = useState(0);
@@ -143,6 +145,7 @@ function Questions({ test, question, onDone }: { test: EnglishTest; question: No
   const record = async () => {
     setError(null);
     setNotice(null);
+    setMicIssue(false);
     setPhase('requesting');
     await recorder.start();
   };
@@ -154,6 +157,13 @@ function Questions({ test, question, onDone }: { test: EnglishTest; question: No
     setPhase('hearing');
     try {
       const { audio, transcript } = await recorder.stop();
+      if (recorder.check().dead) {
+        // Nothing came from the microphone: say how to fix it (no try used, nothing sent).
+        setMicIssue(true);
+        setTrouble((n) => n + 1);
+        setPhase('ready');
+        return;
+      }
       const words = await listen.mutateAsync({ questionId: question.id, audio, transcript });
       if (!words.transcript.trim()) {
         // Nothing was caught: no try is used, she simply records again.
@@ -316,6 +326,8 @@ function Questions({ test, question, onDone }: { test: EnglishTest; question: No
             <p className="mt-[7px] text-[13px] leading-[18px] text-ink-2">{t.english.noEditing}</p>
           </section>
         )}
+        {phase === 'recording' && recorder.micDead && <MicHelp live className="mt-[12px]" />}
+        {micIssue && phase === 'ready' && <MicHelp className="mt-[14px]" />}
         {notice && phase === 'ready' && (
           <p role="alert" className="mt-[14px] rounded-[14px] bg-peach px-[14px] py-[10px] text-[15px] leading-[21px] font-semibold text-peach-ink">
             {notice}

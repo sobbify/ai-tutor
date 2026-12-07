@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.5.2 — December 2026
+
+**Fix: replies weren't recognised on Windows.** Three Windows-specific ways the audio never reached
+Saaras, each now handled:
+- **A silent microphone.** With "Let desktop apps access your microphone" off, the wrong input chosen
+  or a mute key on, Windows gives the browser pure silence with no error. VANI now notices (it reads
+  the level in float samples, only while the audio engine runs) and says exactly what to check, during
+  the recording and after it, instead of sending silence and saying "We didn't catch that".
+- **A live connection that carries no audio.** Antivirus web shields and some proxies let the
+  realtime socket open but break its audio frames. Every live recording now keeps a local copy; if
+  she spoke and the stream brought back nothing, the copy is uploaded instead and later replies are
+  uploaded too. Same for "Tell me what happened".
+- **Firefox.** It can't connect a microphone running at another sample rate than the audio engine
+  (common on Windows); the live path now falls back to uploading instead of hanging, and the upload
+  meter runs at the microphone's own rate.
+
 ## 1.5.1 — December 2026
 
 **Fix: the English check could get stuck on a question** (reported on question 5). A recording that

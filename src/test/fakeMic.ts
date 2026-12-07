@@ -12,6 +12,8 @@ export const fakeMic = {
   outcome: 'recording' as RecorderStatus,
   /** Seconds left before the auto-stop, as the recorder would show while she is quiet. */
   quietLeft: null as number | null,
+  /** The microphone gives nothing at all (on Windows: privacy settings, the wrong input, a mute key). */
+  dead: false,
   /** The page's auto-stop (5 s of quiet after she spoke): `silence()` sets it off. */
   onSilence: undefined as (() => void) | undefined,
   silence() {
@@ -21,6 +23,7 @@ export const fakeMic = {
     this.transcript = null;
     this.outcome = 'recording';
     this.quietLeft = null;
+    this.dead = false;
     this.onSilence = undefined;
   },
 };
@@ -35,6 +38,8 @@ export function useRecorder({ onSilence }: { onSilence?: () => void } = {}) {
     caption: '',
     levels: [0.5, 0.5, 0.5, 0.5, 0.5],
     quietLeft: status === 'recording' ? fakeMic.quietLeft : null,
+    micDead: status === 'recording' && fakeMic.dead,
+    check: () => ({ heardSpeech: !fakeMic.dead, dead: fakeMic.dead }),
     start: async () => setStatus(fakeMic.outcome),
     stop: async (): Promise<RecordingResult> => {
       setStatus('idle');

@@ -5,6 +5,7 @@ import { t } from '@/i18n';
 import { queryKeys, useDeleteStory, useStories, useTellStory } from '@/hooks/queries';
 import { useBack } from '@/hooks/useBack';
 import { liveReplySupported, useLiveStory } from '@/hooks/useLiveReply';
+import { MicHelp } from '@/components/ui/MicHelp';
 import { useRecorder, type RecorderStatus } from '@/hooks/useRecorder';
 import type { Story } from '@/types/tutor';
 import { AppHeader } from '@/components/layout/AppHeader';
@@ -27,6 +28,12 @@ export default function StoryPage() {
   const [phase, setPhase] = useState<Phase>('idle');
   const [result, setResult] = useState<Story | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The last recording got nothing at all from the microphone. */
+  const [micIssue, setMicIssue] = useState(false);
+  const micSilent = useCallback(() => {
+    setMicIssue(true);
+    setPhase('idle');
+  }, []);
   const finishRef = useRef<() => void>(() => undefined);
   const live = useLiveStory({ onMaxDuration: () => finishRef.current() });
   const recorder = useRecorder({ maxDurationMs: 120_000, onMaxDuration: () => finishRef.current() });
@@ -49,6 +56,7 @@ export default function StoryPage() {
 
   const startSpeaking = async () => {
     setError(null);
+    setMicIssue(false);
     setPhase('requesting');
     if (mode === 'upload') return void (await recorder.start());
     const started = await live.start();
@@ -64,11 +72,35 @@ export default function StoryPage() {
   const finish = useCallback(async () => {
     setPhase('checking');
     try {
-      show(mode === 'live' ? await live.finish() : await upload.mutateAsync(await recorder.stop()));
+      if (mode === 'upload') {
+        const recording = await recorder.stop();
+        if (recorder.check().dead) return micSilent();
+        return show(await upload.mutateAsync(recording));
+      }
+      let story: Story | null = null;
+      let streamError: unknown = null;
+      try {
+        story = await live.finish();
+      } catch (err) {
+        streamError = err;
+      }
+      const mic = live.check();
+      if (mic.dead) return micSilent();
+      // She spoke but the stream brought back nothing (a broken socket, an antivirus web shield):
+      // upload the local copy instead, and record that way from now on.
+      if ((!story || !story.heard) && mic.heardSpeech) {
+        const audio = await live.recording();
+        if (audio) {
+          setMode('upload');
+          return show(await upload.mutateAsync({ audio, transcript: null }));
+        }
+      }
+      if (streamError) throw streamError;
+      if (story) show(story);
     } catch (err) {
       fail(err);
     }
-  }, [live, mode, recorder, show, upload]);
+  }, [live, micSilent, mode, recorder, show, upload]);
 
   // The upload path's phase follows the microphone.
   const micStatus = recorder.status;
@@ -158,6 +190,8 @@ export default function StoryPage() {
                 )}
               </div>
             )}
+            {phase === 'listening' && (mode === 'live' ? live.micDead : recorder.micDead) && <MicHelp live className="mt-4" />}
+            {micIssue && phase === 'idle' && <MicHelp className="mt-4" />}
             {error && (
               <p role="alert" className="mt-4 text-center text-[14px] font-semibold text-stop">
                 {error}

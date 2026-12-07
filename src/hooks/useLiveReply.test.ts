@@ -29,7 +29,7 @@ class FakeAudioContext {
       fftSize: 64,
       frequencyBinCount: 32,
       getByteFrequencyData: vi.fn(),
-      getByteTimeDomainData: vi.fn((buf: Uint8Array) => buf.fill(128)), // silence
+      getFloatTimeDomainData: vi.fn((buf: Float32Array) => buf.fill(0)), // silence
     });
 }
 
@@ -121,6 +121,74 @@ describe('useLiveReply', () => {
       await expect(finished).resolves.toEqual(heard);
     });
     expect(result.current.caption).toBe(heard.transcript);
+    expect(result.current.status).toBe('idle');
+  });
+
+  it('keeps a local copy of the recording, for when the stream never reaches the server', async () => {
+    class FakeRecorder {
+      static isTypeSupported = () => true;
+      state = 'inactive';
+      mimeType = 'audio/webm';
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      start() {
+        this.state = 'recording';
+      }
+      stop() {
+        this.state = 'inactive';
+        this.ondataavailable?.({ data: new Blob(['audio'], { type: 'audio/webm' }) });
+        this.onstop?.();
+      }
+    }
+    vi.stubGlobal('MediaRecorder', FakeRecorder);
+    const { useLiveReply } = await load();
+    const { result } = renderHook(() => useLiveReply('morning-greeting'));
+    let started: Promise<unknown> = Promise.resolve();
+    act(() => {
+      started = result.current.start('mg-1');
+    });
+    await waitFor(() => expect(FakeSocket.last).toBeDefined());
+    act(() => FakeSocket.last.open());
+    await act(async () => {
+      FakeSocket.last.server({ type: 'ready', live: true });
+      await started;
+    });
+    let finished: Promise<unknown> = Promise.resolve();
+    act(() => {
+      finished = result.current.finish();
+    });
+    await waitFor(() => expect(FakeSocket.last.sent).toContain(JSON.stringify({ type: 'stop' })));
+    await act(async () => {
+      FakeSocket.last.server({ type: 'heard', heard: { transcript: '', heardToken: '' } }); // the stream got nothing
+      await finished;
+    });
+    const copy = await result.current.recording();
+    expect(copy).toBeInstanceOf(Blob);
+    expect(copy?.size).toBeGreaterThan(0);
+  });
+
+  it('falls back to uploading when the microphone can’t join the audio graph (Firefox on Windows)', async () => {
+    vi.stubGlobal(
+      'AudioContext',
+      class extends FakeAudioContext {
+        override createMediaStreamSource = () => {
+          throw new DOMException('Connecting AudioNodes from AudioContexts with different sample-rate is currently not supported.', 'NotSupportedError');
+        };
+      },
+    );
+    const { useLiveReply } = await load();
+    const { result } = renderHook(() => useLiveReply('morning-greeting'));
+    let started: Promise<unknown> = Promise.resolve();
+    act(() => {
+      started = result.current.start('mg-1');
+    });
+    await waitFor(() => expect(FakeSocket.last).toBeDefined());
+    act(() => FakeSocket.last.open());
+    await act(async () => {
+      FakeSocket.last.server({ type: 'ready', live: true });
+      await expect(started).resolves.toEqual({ ok: false, reason: 'transport' });
+    });
+    expect(track.stop).toHaveBeenCalled();
     expect(result.current.status).toBe('idle');
   });
 

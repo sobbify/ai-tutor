@@ -72,6 +72,8 @@ export function useConversation(momentId: MomentId) {
   const [draft, setDraft] = useState('');
   const [mode, setMode] = useState<CaptureMode>(() => (liveReplySupported() ? 'live' : 'upload'));
   const [liveError, setLiveError] = useState<ApiError | null>(null);
+  /** The last recording got nothing at all from the microphone: show how to fix it. */
+  const [micIssue, setMicIssue] = useState(false);
   const stopRef = useRef<() => void>(() => undefined);
   const autoStop = useCallback(() => stopRef.current(), []);
   const live = useLiveReply(momentId, { onMaxDuration: autoStop, onSilence: autoStop });
@@ -198,11 +200,19 @@ export function useConversation(momentId: MomentId) {
     setPhase('review');
   }, []);
 
+  /** Nothing at all came from the microphone (on Windows: privacy settings, the wrong input, a mute key). */
+  const micSilent = useCallback(() => {
+    setHeard(null);
+    setMicIssue(true);
+    setPhase('not-heard');
+  }, []);
+
   const startRecording = useCallback(async () => {
     if (!turn) return;
     stopSpeech();
     setLiveError(null);
     setHeard(null);
+    setMicIssue(false);
     setPhase('requesting');
     if (mode === 'upload') {
       await recorder.start();
@@ -226,17 +236,38 @@ export function useConversation(momentId: MomentId) {
     setPhase('hearing');
     try {
       if (mode === 'live') {
-        gotWords(await live.finish());
+        let words: Heard | null = null;
+        let streamError: unknown = null;
+        try {
+          words = await live.finish();
+        } catch (err) {
+          streamError = err;
+        }
+        const mic = live.check();
+        if (mic.dead) return micSilent();
+        // She spoke but the stream brought back nothing (a broken socket, an antivirus web shield):
+        // upload the local copy instead, and record that way from now on.
+        if ((!words || !words.transcript.trim()) && mic.heardSpeech && !(streamError instanceof ApiError && streamError.code === 'conflict')) {
+          const audio = await live.recording();
+          if (audio) {
+            setMode('upload');
+            gotWords(await listen.mutateAsync({ turnId: turn.id, audio, transcript: null }));
+            return;
+          }
+        }
+        if (streamError) throw streamError;
+        if (words) gotWords(words);
         return;
       }
       const { audio, transcript } = await recorder.stop();
+      if (recorder.check().dead) return micSilent();
       gotWords(await listen.mutateAsync({ turnId: turn.id, audio, transcript }));
     } catch (err) {
       failed(err);
     } finally {
       stopping.current = false;
     }
-  }, [failed, gotWords, listen, live, mode, recorder, turn]);
+  }, [failed, gotWords, listen, live, micSilent, mode, recorder, turn]);
 
   useEffect(() => {
     stopRef.current = () => void stopRecording();
@@ -306,6 +337,9 @@ export function useConversation(momentId: MomentId) {
     caption: mode === 'live' ? live.caption : recorder.caption,
     /** Seconds before the recording stops by itself, while she is quiet. */
     quietLeft: capture.quietLeft,
+    /** Nothing is coming from the microphone right now (while recording), or came in the last try. */
+    micDead: capture.micDead,
+    micIssue,
     micStatus,
     isLoading: moment.isPending || startRun.isPending || (!run && !startRun.isError),
     error: moment.error ?? startRun.error ?? null,

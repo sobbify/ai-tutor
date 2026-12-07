@@ -18,6 +18,7 @@ import { ProgressBar } from '@/components/ui/Progress';
 import { AvatarStage } from './AvatarStage';
 import { CorrectionCard, LiveBubble, ParentBubble, UserBubble, WellSaidSheet } from './ChatBubbles';
 import { HintPanel } from './HintPanel';
+import { MicHelp } from '@/components/ui/MicHelp';
 import { BigMic, MicGlyph } from '@/components/ui/BigMic';
 
 const MIC = <MicGlyph />;
@@ -169,6 +170,7 @@ export default function ConversationPage() {
               <p className="text-right text-[14px] leading-5 font-bold text-ink">{t.conversation.tapStopWhenDone}</p>
             </div>
           )}
+          {phase === 'listening' && c.micDead && <MicHelp live className="mt-[10px]" />}
           {(phase === 'hearing' || phase === 'checking') && (
             <p className="sr-only" role="status">
               {phase === 'hearing' ? t.conversation.hearing : t.conversation.checking}
@@ -194,6 +196,8 @@ export default function ConversationPage() {
                 <OfflineCard position={position} onRetry={() => void c.startRecording()} />
               ) : micOff ? (
                 <MicOffCard onRetry={() => void c.startRecording()} />
+              ) : phase === 'not-heard' && c.micIssue ? (
+                <MicHelp />
               ) : phase === 'not-heard' ? (
                 <Notice icon={<EarIcon size={20} strokeWidth={2.4} />} title={t.conversation.notHeardTitle} body={t.conversation.notHeardBody} alert />
               ) : phase === 'redirect' && c.reply?.reprompt ? (

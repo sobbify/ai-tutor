@@ -3,7 +3,7 @@ import { apiMode } from '@/api/client';
 import { notifySessionLost } from '@/api/session';
 import { ApiError } from '@/api/types';
 import { IDLE_LEVELS, barLevels, getAudioContext, loadRecorderWorklet, webAudioSupported } from '@/lib/audio/context';
-import { SILENCE_STOP_MS, secondsLeft, silenceTracker, waveRms } from '@/lib/audio/silence';
+import { SILENCE_STOP_MS, micWatch, secondsLeft, silenceTracker, waveRms, type MicCheck } from '@/lib/audio/silence';
 import type * as z from 'zod/mini';
 import { HeardSchema, StorySchema, type Heard, type MomentId, type Story } from '@/types/tutor';
 import type { RecorderStatus } from './useRecorder';
@@ -13,6 +13,10 @@ import type { RecorderStatus } from './useRecorder';
  * streamed over a WebSocket *while the teacher speaks*. The backend relays it to Sarvam Saaras for
  * live captions, so when they tap Stop (or stay quiet for 5 s) her words are ready at once — nothing
  * to upload. She reads them (and may fix them) before they are sent to be checked.
+ *
+ * A copy of the same audio is also recorded locally (MediaRecorder). If the stream delivers nothing —
+ * antivirus "web shields" and some proxies (common on Windows) let the socket open but break its audio
+ * frames — the caller uploads that copy instead (`recording()`), so the reply is never lost.
  *
  * Protocol: backend/src/ai_tutor/api/practice_ws.py. The socket carries the HttpOnly session cookie
  * (same origin), never the uid.
@@ -88,6 +92,11 @@ function useLiveCapture<T>(
   const [caption, setCaption] = useState('');
   /** Seconds left before the auto-stop while she is quiet (null while she speaks). */
   const [quietLeft, setQuietLeft] = useState<number | null>(null);
+  /** Nothing at all is coming from the microphone (see lib/audio/silence.ts). */
+  const [micDead, setMicDead] = useState(false);
+  const watch = useRef(micWatch());
+  const backup = useRef<{ rec: MediaRecorder; chunks: Blob[]; done: Promise<Blob | null> } | null>(null);
+  const lastRecording = useRef<Promise<Blob | null>>(Promise.resolve(null));
 
   const socket = useRef<WebSocket | null>(null);
   const media = useRef<MediaStream | null>(null);
@@ -111,12 +120,24 @@ function useLiveCapture<T>(
     maxTimer.current = null;
     if (recorder.current) recorder.current.port.onmessage = null;
     recorder.current = null;
+    // The local copy: finish it before the tracks stop, and keep it for `recording()`.
+    const copy = backup.current;
+    backup.current = null;
+    if (copy) {
+      try {
+        if (copy.rec.state !== 'inactive') copy.rec.stop();
+      } catch {
+        /* already stopped */
+      }
+      lastRecording.current = Promise.race([copy.done, new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_000))]);
+    }
     for (const node of nodes.current) node.disconnect();
     nodes.current = [];
     media.current?.getTracks().forEach((track) => track.stop());
     media.current = null;
     setLevels(IDLE_LEVELS);
     setQuietLeft(null);
+    setMicDead(false);
   }, []);
 
   const closeSocket = useCallback((cancel: boolean) => {
@@ -134,6 +155,8 @@ function useLiveCapture<T>(
     async (startFields: Record<string, string>): Promise<StartResult> => {
       setStatus('requesting');
       setCaption('');
+      watch.current = micWatch();
+      lastRecording.current = Promise.resolve(null);
       const context = getAudioContext(); // inside the tap, so the browser lets it start
       let stream: MediaStream;
       try {
@@ -198,26 +221,55 @@ function useLiveCapture<T>(
 
       // Mic → analyser (bars) and → worklet (PCM16 16 kHz) → socket. The worklet feeds a muted gain
       // so it keeps running without echoing the mic to the speakers.
-      const source = context.createMediaStreamSource(stream);
-      const analyser = context.createAnalyser();
-      analyser.fftSize = 64;
-      const meter = context.createAnalyser(); // a longer window for loudness (the auto-stop)
-      meter.fftSize = 2048;
-      const node = new AudioWorkletNode(context, 'pcm-recorder');
-      const mute = context.createGain();
-      mute.gain.value = 0;
-      node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
-        if (ws.readyState === WebSocket.OPEN) ws.send(e.data);
-      };
-      source.connect(analyser);
-      source.connect(meter);
-      source.connect(node);
-      node.connect(mute).connect(context.destination);
-      recorder.current = node;
-      nodes.current = [source, analyser, meter, node, mute];
+      let analyser: AnalyserNode;
+      let meter: AnalyserNode;
+      try {
+        const source = context.createMediaStreamSource(stream);
+        analyser = context.createAnalyser();
+        analyser.fftSize = 64;
+        meter = context.createAnalyser(); // a longer window for loudness (the auto-stop)
+        meter.fftSize = 2048;
+        const node = new AudioWorkletNode(context, 'pcm-recorder');
+        const mute = context.createGain();
+        mute.gain.value = 0;
+        node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
+          if (ws.readyState === WebSocket.OPEN) ws.send(e.data);
+        };
+        source.connect(analyser);
+        source.connect(meter);
+        source.connect(node);
+        node.connect(mute).connect(context.destination);
+        recorder.current = node;
+        nodes.current = [source, analyser, meter, node, mute];
+      } catch {
+        // Firefox can't connect a microphone whose sample rate differs from the audio context's
+        // (common on Windows): record and upload instead.
+        releaseMic();
+        closeSocket(false);
+        setStatus('idle');
+        return { ok: false, reason: 'transport' };
+      }
+      // The local copy, in case the stream never reaches the server.
+      if (typeof MediaRecorder !== 'undefined') {
+        try {
+          const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported(m));
+          const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+          const chunks: Blob[] = [];
+          rec.ondataavailable = (e) => {
+            if (e.data.size > 0) chunks.push(e.data);
+          };
+          const done = new Promise<Blob | null>((resolve) => {
+            rec.onstop = () => resolve(chunks.length ? new Blob(chunks, { type: rec.mimeType || type || 'audio/webm' }) : null);
+          });
+          rec.start(250);
+          backup.current = { rec, chunks, done };
+        } catch {
+          backup.current = null; // the stream still works without it
+        }
+      }
 
       const data = new Uint8Array(analyser.frequencyBinCount);
-      const wave = new Uint8Array(meter.fftSize);
+      const wave = new Float32Array(meter.fftSize);
       const track = silenceTracker();
       let last = 0;
       let shown: number | null = null;
@@ -226,7 +278,13 @@ function useLiveCapture<T>(
         if (now - last > 66) {
           last = now;
           setLevels(barLevels(analyser, data));
-          const { heard, quietMs } = track(waveRms(meter, wave), now);
+          const rms = waveRms(meter, wave);
+          const { heard, quietMs } = track(rms, now);
+          // Only while the audio engine runs: a paused one reads zeros, which isn't a dead microphone.
+          if (context.state === 'running') watch.current.update(rms, now, heard);
+          else void context.resume().catch(() => undefined);
+          const dead = watch.current.deadNow(now);
+          setMicDead((was) => (was === dead ? was : dead));
           const left = heard && onQuiet.current ? secondsLeft(quietMs) : null;
           if (left !== shown) setQuietLeft((shown = left));
           if (heard && quietMs >= SILENCE_STOP_MS && !stopped && onQuiet.current) {
@@ -292,5 +350,10 @@ function useLiveCapture<T>(
     [closeSocket, releaseMic],
   );
 
-  return { status, levels, caption, quietLeft, start, finish, cancel };
+  /** What the microphone gave during the last recording (did she speak; was it dead). */
+  const check = useCallback((): MicCheck => watch.current.result(), []);
+  /** The local copy of the last recording (null if the browser couldn't make one). */
+  const recording = useCallback((): Promise<Blob | null> => lastRecording.current, []);
+
+  return { status, levels, caption, quietLeft, micDead, check, recording, start, finish, cancel };
 }

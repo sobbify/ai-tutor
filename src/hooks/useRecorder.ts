@@ -1,6 +1,6 @@
 import { apiMode } from '@/api/client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { SILENCE_STOP_MS, secondsLeft, silenceTracker, waveRms } from '@/lib/audio/silence';
+import { SILENCE_STOP_MS, micWatch, secondsLeft, silenceTracker, waveRms, type MicCheck } from '@/lib/audio/silence';
 
 export type RecorderStatus = 'idle' | 'requesting' | 'recording' | 'stopping' | 'denied' | 'unsupported' | 'error';
 
@@ -71,6 +71,9 @@ export function useRecorder({
   const [levels, setLevels] = useState<number[]>(IDLE_LEVELS);
   /** Seconds left before the auto-stop while she is quiet (null while she speaks). */
   const [quietLeft, setQuietLeft] = useState<number | null>(null);
+  /** Nothing at all is coming from the microphone (see lib/audio/silence.ts). */
+  const [micDead, setMicDead] = useState(false);
+  const watch = useRef(micWatch());
   /** Live words while she speaks (browser speech-to-text, where available): final + interim. */
   const [caption, setCaption] = useState('');
 
@@ -101,11 +104,20 @@ export function useRecorder({
     audioCtx.current = null;
     setLevels(IDLE_LEVELS);
     setQuietLeft(null);
+    setMicDead(false);
   }, []);
 
   const startMeter = useCallback((media: MediaStream) => {
     try {
-      const ctx = new AudioContext();
+      // At the microphone's own sample rate: Firefox can't connect a microphone to a context running
+      // at another rate (common on Windows), which would leave the meter and the auto-stop dead.
+      const rate = media.getAudioTracks()[0]?.getSettings().sampleRate;
+      let ctx: AudioContext;
+      try {
+        ctx = rate ? new AudioContext({ sampleRate: rate }) : new AudioContext();
+      } catch {
+        ctx = new AudioContext();
+      }
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 64;
       const meter = ctx.createAnalyser(); // a longer window for loudness (the auto-stop)
@@ -115,7 +127,7 @@ export function useRecorder({
       source.connect(meter);
       audioCtx.current = ctx;
       const data = new Uint8Array(analyser.frequencyBinCount);
-      const wave = new Uint8Array(meter.fftSize);
+      const wave = new Float32Array(meter.fftSize);
       const track = silenceTracker();
       let last = 0;
       let shown: number | null = null;
@@ -123,7 +135,13 @@ export function useRecorder({
       const tick = (now: number) => {
         if (now - last > 66) {
           last = now;
-          const { heard, quietMs } = track(waveRms(meter, wave), now);
+          const rms = waveRms(meter, wave);
+          const { heard, quietMs } = track(rms, now);
+          // Only while the audio engine runs: a paused one reads zeros, which isn't a dead microphone.
+          if (ctx.state === 'running') watch.current.update(rms, now, heard);
+          else void ctx.resume().catch(() => undefined);
+          const dead = watch.current.deadNow(now);
+          setMicDead((was) => (was === dead ? was : dead));
           const left = heard && onQuiet.current ? secondsLeft(quietMs) : null;
           if (left !== shown) setQuietLeft((shown = left));
           if (heard && quietMs >= SILENCE_STOP_MS && !stopped && onQuiet.current) {
@@ -184,6 +202,7 @@ export function useRecorder({
       return;
     }
     setStatus('requesting');
+    watch.current = micWatch();
     let media: MediaStream;
     try {
       const asked = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
@@ -286,5 +305,8 @@ export function useRecorder({
     [release],
   );
 
-  return { status, levels, caption, quietLeft, start, stop, cancel };
+  /** What the microphone gave during the last recording (did she speak; was it dead). */
+  const check = useCallback((): MicCheck => watch.current.result(), []);
+
+  return { status, levels, caption, quietLeft, micDead, check, start, stop, cancel };
 }

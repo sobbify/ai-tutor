@@ -137,6 +137,22 @@ describe('Conversation', () => {
     unsub();
   });
 
+  it('says how to fix a microphone that gives no sound at all (Windows privacy settings)', async () => {
+    const user = userEvent.setup();
+    renderRoute('/moments/morning-greeting');
+    fakeMic.dead = true;
+    await user.click(await screen.findByRole('button', { name: 'Start speaking your reply' }));
+    expect(await screen.findByRole('alert', { name: 'We can’t hear your microphone' })).toHaveTextContent('No sound is coming in yet');
+    await user.click(screen.getByRole('button', { name: 'Stop recording' }));
+    const help = await screen.findByRole('alert', { name: 'We can’t hear your microphone' });
+    expect(help).toHaveTextContent('Let desktop apps access your microphone');
+    expect(help).toHaveTextContent('Then tap the mic and try again.');
+    expect(screen.queryByRole('region', { name: 'Is this what you said?' })).not.toBeInTheDocument(); // nothing was sent
+    fakeMic.dead = false;
+    await speak(user, 'Don’t worry, she will settle in quickly.');
+    expect(await screen.findByRole('heading', { name: 'Well said!' })).toBeInTheDocument();
+  });
+
   it('asks to try again when nothing was heard', async () => {
     const user = userEvent.setup();
     renderRoute('/moments/morning-greeting');

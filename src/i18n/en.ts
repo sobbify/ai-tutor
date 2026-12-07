@@ -493,6 +493,18 @@ export const en = {
     deleted: 'Your practice data was deleted.',
     savedOk: 'Saved',
   },
+  micHelp: {
+    title: 'We can’t hear your microphone',
+    body: 'Your browser recorded, but no sound came in. Please check:',
+    liveBody: 'No sound is coming in yet. If you are speaking, please check:',
+    steps: [
+      'The microphone isn’t muted. Some laptops have a mute key or switch.',
+      'On Windows: Settings → Privacy & security → Microphone. Turn on “Microphone access” and “Let desktop apps access your microphone”.',
+      'On Windows: Settings → System → Sound → Input. Choose the microphone you use, and speak to see its bar move.',
+      'In the browser, click the microphone or lock icon in the address bar and choose the right microphone.',
+    ],
+    thenRetry: 'Then tap the mic and try again.',
+  },
   english: {
     title: 'Your English check',
     // Intro
